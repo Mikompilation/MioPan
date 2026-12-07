@@ -1,0 +1,328 @@
+name: Release
+
+# Numbered releases replace the old nightly build. Every push to main that changes what ships
+# becomes the next patch release. Run it by hand (Actions > Release > Run workflow) to raise
+# the minor or major number, to release a commit again, or to publish an exact version such
+# as 1.0.0 (or 1.0.0-rc.1 as a pre-release).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Which part of the version to raise"
+        required: true
+        default: patch
+        type: choice
+        options: [patch, minor, major]
+      version:
+        description: "Or release exactly this version, e.g. 1.0.0 or 1.0.0-rc.1 (overrides the bump)"
+        required: false
+        default: ''
+        type: string
+
+# One release at a time: the next number comes from the last published tag.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  BUILD_TYPE: Release
+
+jobs:
+  version:
+    # Don't release from forks, or from a manual run started on another branch.
+    if: ${{ github.repository == 'Mikompilation/MioPan' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.next.outputs.release }}
+      version: ${{ steps.next.outputs.version }}
+      tag: ${{ steps.next.outputs.tag }}
+      previous: ${{ steps.next.outputs.previous }}
+      prerelease: ${{ steps.next.outputs.prerelease }}
+      latest: ${{ steps.next.outputs.latest }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # every tag, to find the last release
+
+      # A push releases only when something that ships changed; a manual run always does.
+      - name: Work out the next version
+        id: next
+        env:
+          BUMP: ${{ inputs.bump || 'patch' }}
+          VERSION: ${{ inputs.version }}
+          EVENT: ${{ github.event_name }}
+        shell: bash   # named explicitly: that adds pipefail, so tee can't hide a failure
+        run: |
+          args=(--bump "$BUMP")
+          VERSION=${VERSION//[[:space:]]/}
+          if [ -n "$VERSION" ]; then args+=(--version "$VERSION"); fi
+          if [ "$EVENT" = push ]; then args+=(--if-changed); fi
+          bash .github/scripts/next-version.sh "${args[@]}" | tee -a "$GITHUB_OUTPUT"
+
+  shaders:
+    needs: version
+    if: ${{ needs.version.outputs.release == 'true' }}
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up MSYS2 (Windows)
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            git
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja
+
+      # Uses the prebuilt CLI committed under extern/shadercross/windows/.
+      # The checked-in bytecode is wiped first so a stale file can't slip through.
+      - name: Build shaders (Windows / MinGW)
+        shell: msys2 {0}
+        run: |
+          git config --global --add safe.directory '*'
+          cmake -E remove_directory resources/shaders/dxil
+          cmake -E remove_directory resources/shaders/msl
+          cmake -E remove_directory resources/shaders/spirv
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} -DMIKUPAN_COMPILE_SHADERS=ON
+          cmake --build build --target compile_shaders
+
+      - name: Upload compiled shaders
+        uses: actions/upload-artifact@v4
+        with:
+          name: compiled-shaders
+          if-no-files-found: error
+          path: |
+            resources/shaders/dxil
+            resources/shaders/msl
+            resources/shaders/spirv
+
+  build:
+    needs: [version, shaders]
+    runs-on: ${{ matrix.sys.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        sys:
+          - { os: windows-latest, shell: pwsh, name: windows }
+          # Linux builds inside Valve's Steam Runtime 3 "sniper" SDK (Debian 11,
+          # glibc 2.31), not on the runner: a binary needs at least the glibc it
+          # was linked against, and ubuntu-latest's is newer than SteamOS's.
+          - { os: ubuntu-latest,  shell: bash, name: linux,
+              container: 'registry.gitlab.steamos.cloud/steamrt/sniper/sdk:latest' }
+    # Empty for Windows, which runs on the host.
+    container: ${{ matrix.sys.container }}
+    defaults:
+      run:
+        shell: ${{ matrix.sys.shell }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      TAG: ${{ needs.version.outputs.tag }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download compiled shaders
+        uses: actions/download-artifact@v4
+        with:
+          name: compiled-shaders
+          path: resources/shaders
+
+      # GCC-only codebase — Windows builds with MinGW via MSYS2, not MSVC.
+      - name: Set up MSYS2 (Windows)
+        if: ${{ matrix.sys.os == 'windows-latest' }}
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            git
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja
+
+      - name: Build (Windows / MinGW)
+        if: ${{ matrix.sys.os == 'windows-latest' }}
+        shell: msys2 {0}
+        run: |
+          git config --global --add safe.directory '*'
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} -DMIKUPAN_COMPILE_SHADERS=OFF -DMIOPAN_VERSION="$VERSION"
+          cmake --build build --target MioPan
+
+      # The SDK already carries CMake, Ninja and every SDL development package.
+      # Its default gcc is 10; gcc-14 is the newer one it ships.
+      - name: Build (Linux / Steam Runtime)
+        if: ${{ matrix.sys.os == 'ubuntu-latest' }}
+        env:
+          CC: gcc-14
+          CXX: g++-14
+        run: |
+          git config --global --add safe.directory '*'
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} -DMIKUPAN_COMPILE_SHADERS=OFF -DMIOPAN_VERSION="$VERSION"
+          cmake --build build --target MioPan
+
+      # Guards the point of the container.  SteamOS 3.8 ships glibc 2.41 and the
+      # Steam Runtime 3 floor is 2.31.  A newer GLIBC_ symbol, or libstdc++ linked
+      # dynamically again, means the build has outgrown that floor and may not
+      # start on an older SteamOS or distro.
+      - name: Check glibc floor (Linux)
+        if: ${{ matrix.sys.os == 'ubuntu-latest' }}
+        run: |
+          bin=build/MioPan/MioPan
+          objdump -p "$bin" | grep NEEDED
+          newest=$(objdump -T "$bin" | grep -oE 'GLIBC_[0-9]+(\.[0-9]+)+' | sort -uV | tail -n1)
+          echo "Newest glibc symbol version: $newest"
+          if [ "$(printf '%s\n' "$newest" GLIBC_2.31 | sort -V | tail -n1)" != GLIBC_2.31 ]; then
+            echo "::error::$bin needs $newest; the Steam Runtime 3 floor is GLIBC_2.31"
+            exit 1
+          fi
+          if objdump -p "$bin" | grep -qE 'NEEDED +lib(stdc\+\+|gcc_s)'; then
+            echo "::error::$bin links libstdc++ or libgcc_s dynamically; they should be static"
+            exit 1
+          fi
+
+      - name: Zip Windows App
+        if: ${{ matrix.sys.os == 'windows-latest' }}
+        working-directory: build
+        run: Compress-Archive -Path MioPan/* -DestinationPath "MioPan_windows_$env:TAG.zip"
+
+      - name: Zip Linux App
+        if: ${{ matrix.sys.os == 'ubuntu-latest' }}
+        working-directory: build
+        run: zip -r "MioPan_linux_$TAG.zip" MioPan/*
+
+      - name: Upload release zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.sys.name }}
+          if-no-files-found: error
+          path: build/MioPan_${{ matrix.sys.name }}_${{ needs.version.outputs.tag }}.zip
+
+  # Needs every platform: a failed build publishes nothing and leaves the number unused.
+  publish:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      SHA: ${{ github.sha }}
+      TAG: ${{ needs.version.outputs.tag }}
+      PREVIOUS: ${{ needs.version.outputs.previous }}
+      PRERELEASE: ${{ needs.version.outputs.prerelease }}
+      LATEST: ${{ needs.version.outputs.latest }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the commits since the last release, for the notes
+
+      - name: Download release zips
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: dist
+
+      # Additions and Fixes since the last release (see the script for how a commit is
+      # sorted, and the Release-note: line that overrides it), then the downloads.
+      - name: Write release notes
+        run: |
+          {
+            bash .github/scripts/release-notes.sh "$PREVIOUS" "$SHA"
+            echo
+            echo "## Downloads"
+            echo
+            echo "- \`MioPan_windows_$TAG.zip\`: Windows"
+            echo "- \`MioPan_linux_$TAG.zip\`: Steam Deck and Linux (Steam Runtime 3)"
+            echo
+            echo "The game is not included. MioPan asks for your own copy of Project Zero II:"
+            echo "Crimson Butterfly (European, SLES-52384) the first time it starts."
+            echo
+            if [ -n "$PREVIOUS" ]; then
+              echo "**Full changelog:** https://github.com/$REPO/compare/$PREVIOUS...$TAG"
+              echo
+            fi
+            echo "Commit: $SHA"
+          } > notes.md
+          cat notes.md
+
+      # gh uploads to a draft and publishes it last, and the tag appears only then.
+      - name: Publish release
+        run: |
+          if gh api "repos/$REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            echo "::error::$TAG already exists"
+            exit 1
+          fi
+          flags=(--latest="$LATEST")
+          if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); fi
+          gh release create "$TAG" dist/*.zip --repo "$REPO" --target "$SHA" \
+            --title "MioPan $TAG" --notes-file notes.md "${flags[@]}"
+
+  # The numbered releases replace the nightly build. Its last release stays, renamed to
+  # nightly-old with its assets, so its downloads keep counting; the `nightly` tag goes.
+  # A job of its own, so a failure here can be re-run without publishing again.
+  keep-old-nightly:
+    needs: [version, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      TAG: ${{ needs.version.outputs.tag }}
+      OLD: nightly-old
+
+    steps:
+      - name: Rename the nightly release to nightly-old
+        run: |
+          if ! release=$(gh api "repos/$REPO/releases/tags/nightly" 2>/dev/null); then
+            # Already renamed; a run that stopped before dropping the old tag left it here.
+            if gh api "repos/$REPO/git/ref/tags/$OLD" >/dev/null 2>&1 &&
+               gh api "repos/$REPO/git/ref/tags/nightly" >/dev/null 2>&1; then
+              gh api -X DELETE "repos/$REPO/git/refs/tags/nightly"
+            fi
+            echo "No nightly release left to rename."
+            exit 0
+          fi
+
+          # The nightly carried earlier builds' downloads in a marker in its notes, because
+          # replacing an asset resets its count. Add this last build's and write the total.
+          carried=$(jq -r '.body // ""' <<<"$release" \
+            | sed -n 's/.*<!-- nightly-downloads: \(.*\) -->.*/\1/p' | head -n1)
+          if [ -z "$carried" ] || ! jq -e 'type == "object"' >/dev/null 2>&1 <<<"$carried"; then
+            carried='{}'
+          fi
+          earlier=$(jq '[.[]] | add // 0' <<<"$carried")
+          last=$(jq '[.assets[].download_count] | add // 0' <<<"$release")
+          {
+            echo "**Retired.** Numbered releases replace the nightly build, starting with"
+            echo "[$TAG](https://github.com/$REPO/releases/tag/$TAG). This is the last nightly,"
+            echo "kept so its downloads still count."
+            echo
+            echo "**Nightly downloads when it was retired:** $((earlier + last))"
+            echo "($earlier of earlier nightlies, $last of this one)"
+            echo
+            echo "---"
+            echo
+            jq -r '.body // ""' <<<"$release"
+          } > notes.md
+
+          # A new tag on the same commit, the release moved onto it, then the old tag dropped.
+          if ! gh api "repos/$REPO/git/ref/tags/$OLD" >/dev/null 2>&1; then
+            sha=$(gh api "repos/$REPO/git/ref/tags/nightly" --jq .object.sha)
+            gh api "repos/$REPO/git/refs" -f ref="refs/tags/$OLD" -f sha="$sha" >/dev/null
+          fi
+          gh release edit nightly --repo "$REPO" --tag "$OLD" --title "Old nightly build" \
+            --notes-file notes.md --prerelease --latest=false
+          gh api -X DELETE "repos/$REPO/git/refs/tags/nightly"
