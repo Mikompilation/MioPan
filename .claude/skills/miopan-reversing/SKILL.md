@@ -252,8 +252,9 @@ is still running.** It is not a code error. Ask the user to close it.
   a load with `MioPan_RegionSize()`, never with the gap between two map entries.
   `mem_utilQueryTotalFreeSize()` / `MaxFreeSize()` answer in the PS2's terms on purpose:
   the save point and pause menu use "is the scratch heap empty" as screen exclusion.
-  `MIOPAN_PS2_MEMORY=1` puts every PS2 limit back (the A/B). A debug CRT writes every
-  byte `calloc` hands out, which is why nothing is reserved "just in case".
+  The SPU's sound RAM is 8 MB rather than 2 (`MioPan_SpuRamSize()`, see `miopan-iop`).
+  `MIOPAN_PS2_MEMORY=1` puts every PS2 limit back, SPU RAM included (the A/B). A debug
+  CRT writes every byte `calloc` hands out, which is why nothing is reserved "just in case".
 
 ### Reporting macros — recognise them, do not transcribe them
 

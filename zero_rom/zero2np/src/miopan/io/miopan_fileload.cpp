@@ -303,16 +303,18 @@ extern "C" int MioPan_FileLoadServe(const MioPan_FileLoadReq *req)
     // can never be mistaken for a PS2 address and translated twice.
     if (req->is_spu != 0)
     {
-        // An SPU address is an offset into the SPU's own 2 MB, not anything the
-        // host can dereference; libsd owns that memory.  A bank body that does
-        // not fit is dropped rather than written somewhere arbitrary.
+        // An SPU address is an offset into the SPU's own RAM (8 MB here, not
+        // the PS2's 2 MB -- MioPan_SpuRamSize()), not anything the host can
+        // dereference; libsd owns that memory.  GetSPUMemory() only hands out
+        // addresses inside it, so a body that runs off the end is a bad
+        // address, and it is dropped rather than written somewhere arbitrary.
         unsigned int spu_size = (req->raw_size != 0) ? req->raw_size : request_size;
 
         target = MioPan_SpuRamPointer((u_int)req->ee_adrs, spu_size);
         if (target == (void *)0)
         {
-            printf("MioPan file load: SPU address %x + %x is outside SPU RAM [%s]\n",
-                   (unsigned int)req->ee_adrs, spu_size,
+            printf("MioPan file load: SPU address %x + %x is outside SPU RAM (%x) [%s]\n",
+                   (unsigned int)req->ee_adrs, spu_size, MioPan_SpuRamSize(),
                    req->cmp_file_name != (const char *)0 ? req->cmp_file_name : "");
             return 0;
         }

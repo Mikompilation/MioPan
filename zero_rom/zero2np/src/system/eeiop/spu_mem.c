@@ -1,15 +1,18 @@
 /* ==========================================================================
  *  system/eeiop/spu_mem.c
  *
- *  SPU2 RAM allocator.  50 SPU_BUF records describe the 2 MB of sound RAM as
- *  a chain of (used run, free run) pairs; allocating splits a free run and
- *  releasing folds it back into the previous record.  spu_buf[0] is the head
- *  and holds the SPU2's own reserved 0x5010 bytes, so the list is never
- *  empty and no allocation ever lands at address 0.
+ *  SPU2 RAM allocator.  50 SPU_BUF records describe the sound RAM as a chain
+ *  of (used run, free run) pairs; allocating splits a free run and releasing
+ *  folds it back into the previous record.  spu_buf[0] is the head and holds
+ *  the SPU2's own reserved 0x5010 bytes, so the list is never empty and no
+ *  allocation ever lands at address 0.
  *
  *  Everything here deals in SPU addresses, not host pointers: the values
  *  travel to the IOP as integers and are only ever compared, never
  *  dereferenced.
+ *
+ *  PORT: the RAM is 8 MB rather than the PS2's 2 MB (see SPU_MEMORY_SIZE).
+ *  Nothing below changes for it -- the list just starts out longer.
  *
  *  Reconstructed from the Feb 6 2004 prototype (SLES_523.84).
  * ======================================================================== */
@@ -21,10 +24,32 @@
 
 #include "../../common/utility2.h"  /* GetAlignUp */
 #include "../../sdk/eekernel.h"     /* CreateSema / WaitSema / SignalSema */
+#include "../../sdk/libsd.h"        /* PORT: MioPan_SpuRamSize (SPU_MEMORY_SIZE) */
+
+#include <SDL3/SDL_log.h>
 
 #define SPU_BUF_MAX 50
 static SPU_BUF spu_buf[SPU_BUF_MAX];                                         /* bss 4bd9a8 */
 static int     spu_mem_sema;                                                 /* sbss 3f5014 */
+
+/* PORT: the highest end address GetSPUMemory() has handed out, and the one it
+ * last reported, for the note it prints when sound data spills past the PS2's
+ * 2 MB. */
+static int     spu_mem_high_water;
+static int     spu_mem_reported_water;
+
+/* PORT: SPUQueryTotalFreeSize()'s walk, for a caller already holding
+ * spu_mem_sema. */
+static int SPUFreeSizeLocked(void)
+{
+    SPU_BUF *wrk;
+    int      ret = 0;
+
+    for (wrk = spu_buf; wrk != nullptr; wrk = wrk->next)
+        ret += wrk->next_buf_len;
+
+    return ret;
+}
 
 SPU_BUF *GetNewSPU_BUF(void)
 {
@@ -64,6 +89,9 @@ void SPUMemoryInit(void)
     first->size         = SPU_HEAD_RECORD_SIZE;                              /* 69 */
     first->next_buf_len = SPU_MEMORY_SIZE - SPU_HEAD_RECORD_SIZE;            /* 70 */
     first->next         = nullptr;                                           /* 72 */
+
+    spu_mem_high_water     = 0;                  /* PORT: see GetSPUMemory() */
+    spu_mem_reported_water = 0;
 }                                                                            /* 73 */
 
 /* 77 */
@@ -125,6 +153,28 @@ void *GetSPUMemory(int size)
         best_wrk->next_buf_len = 0;                                          /* 129 */
 
         ret = (void *)(uintptr_t)new_wrk->adrs;                              /* 135 */
+
+        /* PORT: say so when banks and streams first reach past the PS2's
+         * 2 MB, and again whenever they reach another 64 KB further.  On the
+         * PS2 this allocation -- or one before it -- would have failed with
+         * "SPU No Memory" and its sounds would never have played.  The reverb
+         * area is allocated separately, at the top, and does not count. */
+        if (new_wrk->adrs + size > spu_mem_high_water)
+        {
+            spu_mem_high_water = new_wrk->adrs + size;
+
+            if (spu_mem_high_water > SPU_MEMORY_SIZE_PS2 &&
+                (spu_mem_reported_water == 0 ||
+                 spu_mem_high_water >= spu_mem_reported_water + 0x10000))
+            {
+                spu_mem_reported_water = spu_mem_high_water;
+
+                SDL_Log("[port] SPU RAM: 0x%x bytes at 0x%06x end past the "
+                        "PS2's 2 MB (0x%x of 0x%x in use)",
+                        size, new_wrk->adrs,
+                        SPU_MEMORY_SIZE - SPUFreeSizeLocked(), SPU_MEMORY_SIZE);
+            }
+        }
     }
 
     SignalSema(spu_mem_sema);                                                /* 138 */

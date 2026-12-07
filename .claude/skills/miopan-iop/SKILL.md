@@ -32,7 +32,7 @@ methodology. This skill covers only what is different about the IOP.
 | `zero_rom/zero2np/src/system/iop/` | **the port** — a copy of the reconstruction, in MioPan's build |
 | `zero_rom/zero2np/src/sdk/iop_host.{h,cpp}` | IOP kernel on SDL: threads, semaphores, timers, memory |
 | `zero_rom/zero2np/src/sdk/iop_sif.cpp` | SIF RPC bridge + DMA, and the IOP boot hook |
-| `zero_rom/zero2np/src/sdk/iop_libsd.cpp` | SPU2 register model + 2 MB SPU RAM; forwards to the voice engine |
+| `zero_rom/zero2np/src/sdk/iop_libsd.cpp` | SPU2 register model + SPU RAM (8 MB; the PS2's 2 MB under `MIOPAN_PS2_MEMORY=1`); forwards to the voice engine |
 | `zero_rom/zero2np/src/sdk/iop_voice.{h,cpp}` | the synthesiser and mixer: ADPCM decode, ADSR, resampling, one output stream |
 | `zero_rom/zero2np/src/sdk/iop_reverb.{h,cpp}` | the SPU2 effect unit: preset tables and the comb/all-pass network |
 | `zero_rom/zero2np/src/sdk/{thbase,thsemap,intrman,sysmem,sysclib,timrman,loadcore,ioman,sifcmd,sifman,libsd}.h` | SDK-named wrappers the reconstruction includes |
@@ -394,6 +394,7 @@ Debugger: any MinGW-compatible `gdb` (CLion bundles one under `bin/gdb/win/x64/b
 | Env | Effect |
 |---|---|
 | `MIOPAN_IOP=0` | never boot the IOP; every `sceSifCallRpc` falls through. The A/B for "is this an IOP regression?" |
+| `MIOPAN_PS2_MEMORY=1` | SPU RAM is the PS2's 2 MB instead of 8 MB, and the EE heaps and regions are back at their PS2 sizes too (`MioPan_MemoryPs2Limits()`). The A/B for "is this the bigger memory?" |
 
 ### 64-bit pointer truncation is THE porting hazard
 
@@ -427,7 +428,33 @@ Two allocators keep this survivable:
   fields stay faithful. `<windows.h>` cannot be included there — it collides with
   `eekernel.h` and `scetypes.h` — so `VirtualAlloc` is declared by hand.
 - SPU addresses are **not host pointers**. They are offsets into
-  `iop_libsd.cpp`'s 2 MB `sd_ram`; go through `MioPan_SpuRamPointer()`.
+  `iop_libsd.cpp`'s `sd_ram`; go through `MioPan_SpuRamPointer()`.
+
+### SPU RAM is 8 MB, not 2
+
+The SPU2 had 2 MB, shared by every resident sound bank, the stream buffers and
+the reverb work area, and a bank that did not fit was simply not loaded
+(`SndBankFileReqBD() SPU No Memory`, its sounds silent). The undub's Japanese
+`*_se_btl` banks are up to 90 KB bigger than the EU ones (sae_se_btl is 592 KB),
+so the port has 8 MB: a static `sd_ram`, so pages nobody writes are never
+committed (a calloc'd block would be filled by a Debug CRT). One number,
+`MioPan_SpuRamSize()` (`libsd.h`), is decided once from
+`MioPan_MemoryPs2Limits()` and everything that baked in 2 MB reads it:
+
+- the EE allocator's `SPU_MEMORY_SIZE` (`spu_mem.h`), so the free list covers
+  all of it and `GetSPUEffectMemory()` puts the reverb area at its very top;
+- the IOP's `SPU_MEM_END` (`iop_snd.c`), which `iopSndInit()` writes to both
+  cores' EEA at boot and which bounds every key-on -- left at 0x1fffff, a bank
+  above 2 MB would load but never sound, and the boot reverb anchor would sit in
+  the middle of the banks instead of on the EE's reverb allocation;
+- the voice engine's play-address wrap (`& (size - 1)`, so it must stay a power
+  of two).
+
+`GetSPUMemory()` logs `[port] SPU RAM: ... end past the PS2's 2 MB` each time
+banks and streams reach further past 2 MB than before: on the PS2 that load
+would have failed. `MIOPAN_PS2_MEMORY=1` makes the size 2 MB again (EEA back to
+0x1fffff), which is the A/B. SPU addresses stay `int` on both sides, so the size
+must stay well under 2 GB.
 
 ### The SDK shim design
 
@@ -894,7 +921,9 @@ Four things worth knowing before touching it:
 `sceSdSetEffectAttr()`; the base is derived from it and the preset's size. A bad
 EEA leaves the core inactive rather than scribbling over sample data. At boot
 both cores are pointed at the same area with effect disabled, and only core 0 is
-ever enabled -- the ROM never calls `SndSetEffect()` with core 1.
+ever enabled -- the ROM never calls `SndSetEffect()` with core 1. That boot area
+is `SPU_MEM_END`, the top of SPU RAM, and the EE's allocation lands on the same
+bytes (EEA 0x7fffff with 8 MB, 0x1fffff under `MIOPAN_PS2_MEMORY=1`).
 
 `attr.delay` and `attr.feedback` are ignored. They mean something only to the
 echo and delay presets, and `SndSetEffect()` never initialises either field --

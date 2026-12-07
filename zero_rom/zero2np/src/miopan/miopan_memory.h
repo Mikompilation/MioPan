@@ -35,8 +35,9 @@ extern "C" {
  *  (see AllocateBlock() in the .cpp); there is no platform-specific code.
  *
  *  MIOPAN_PS2_MEMORY=1 in the environment puts every limit back: regions at
- *  the PS2's sizes, heaps that do not grow.  It is the A/B for "does this
- *  also happen with the PS2's memory?".
+ *  the PS2's sizes, heaps that do not grow, and the SPU's sound RAM at 2 MB
+ *  rather than 8 (MioPan_SpuRamSize(), sdk/iop_libsd.cpp).  It is the A/B for
+ *  "does this also happen with the PS2's memory?".
  * ------------------------------------------------------------------------ */
 typedef enum
 {
@@ -74,7 +75,8 @@ void        *MioPan_RegionHost(MioPan_MemRegion region);
 unsigned int MioPan_RegionSize(MioPan_MemRegion region);
 unsigned int MioPan_RegionPs2Size(MioPan_MemRegion region);
 
-/* Non-zero while MIOPAN_PS2_MEMORY is set: the heaps must not grow. */
+/* Non-zero while MIOPAN_PS2_MEMORY is set: the heaps must not grow, and SPU RAM
+ * is the PS2's 2 MB. */
 int MioPan_MemoryPs2Limits(void);
 
 /* A zero-filled, 64-byte aligned host block of `size` bytes for a heap to
