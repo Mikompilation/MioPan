@@ -3285,7 +3285,9 @@ void MesSetBeforePage()
 
 // ──────────────────────────────────────────────────────────────────────
 // GetMsgDataAddr: resolve type/id into the message byte stream via the
-// event-binary relocation table (base 0xd9ec00).
+// event-binary relocation table (base MSG_DATA_ADDR; the ROM's literal is
+// 0xd9ec00).  The table's entries are offsets from that base, so the pak works
+// wherever its region lives.
 u_char *GetMsgDataAddr(int msg_type, int msg_id)
 {
     u_char *addr;
@@ -3300,8 +3302,8 @@ u_char *GetMsgDataAddr(int msg_type, int msg_id)
         PRINT_ASSERT("Error! GetMsgDataAddr msg_id %d", msg_id);
     }
 
-    addr = EvBinChangeAddr4((u_char *)MioPan_GetHostPointer(0xd9ec00), (u_char *)(msg_type * 4 + (uintptr_t)MioPan_GetHostPointer(0xd9ec00)));
-    addr = EvBinChangeAddr4((u_char *)MioPan_GetHostPointer(0xd9ec00), addr + msg_id * 4);
+    addr = EvBinChangeAddr4((u_char *)MioPan_GetHostPointer(MSG_DATA_ADDR), (u_char *)(msg_type * 4 + (uintptr_t)MioPan_GetHostPointer(MSG_DATA_ADDR)));
+    addr = EvBinChangeAddr4((u_char *)MioPan_GetHostPointer(MSG_DATA_ADDR), addr + msg_id * 4);
 
     return addr;
 }

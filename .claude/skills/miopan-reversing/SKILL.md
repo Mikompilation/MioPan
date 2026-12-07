@@ -239,9 +239,21 @@ is still running.** It is not a code error. Ask the user to close it.
   Reads resolve on every access, so no in-place fixup is needed even where the ROM
   overwrote the field with an absolute pointer. `SGDFILE32<T,off>` is file-base-relative.
 - EE→host pointer translation: `MioPan_GetHostPointer` / `TryGetHostPointer`, idempotent
-  by range check. EE window is `0x00400000..0x05000000`; the emulated RAM block is
-  deliberately allocated outside it. `my_mallocInit` already translates every heap base —
-  do not add translation there.
+  by range check. EE window is `0x00400000..0x05100000`; every host block is placed above
+  1 GB so no EE address (cache-mode aliases included) can collide with one.
+  `my_mallocInit` already translates every heap base — do not add translation there.
+- **EE addresses are names, not places, and the memory map's sizes are not limits**
+  (`miopan/miopan_memory.h`). Every heap (`my_malloc`, so system / mem_util / ol_load /
+  debug / effect) starts at its PS2 size and *grows* into a further host block when an
+  allocation would fail; the room area, event pak, message pak and the resident 2D pak
+  (`MIOPAN_RESIDENT_2D_ADDR`, split off `PACKET2D_ADDR`) have host blocks of their own,
+  larger than the PS2's. Everything else stays in one flat image laid out as on the PS2.
+  So: never hardcode an address or size in new code — use the `system.h` names, and bound
+  a load with `MioPan_RegionSize()`, never with the gap between two map entries.
+  `mem_utilQueryTotalFreeSize()` / `MaxFreeSize()` answer in the PS2's terms on purpose:
+  the save point and pause menu use "is the scratch heap empty" as screen exclusion.
+  `MIOPAN_PS2_MEMORY=1` puts every PS2 limit back (the A/B). A debug CRT writes every
+  byte `calloc` hands out, which is why nothing is reserved "just in case".
 
 ### Reporting macros — recognise them, do not transcribe them
 

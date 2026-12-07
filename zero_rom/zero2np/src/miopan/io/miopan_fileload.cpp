@@ -6,10 +6,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "../miopan_memory.h"        // MioPan_TryGetHostPointer
+#include "../miopan_memory.h"        // MioPan_TryGetHostPointer / ..BytesAvailable
 #include "miopan_undub.h"            // MioPan_UndubRead
 #include "libcdvd.h"                 // sceCdSearchFile / sceCdReadFile / sceCdlFILE
 #include "../../system/encodes/cmp.h" // CMP_HEADER / CMP_Init / CMP_Decode
+
+#include <SDL3/SDL_log.h>
 
 // ──────────────────────────────────────────────────────────────────────
 // Host read/decode primitives (formerly the HostFileLoad* family in
@@ -296,9 +298,9 @@ extern "C" int MioPan_FileLoadServe(const MioPan_FileLoadReq *req)
     //     back through MioPan_GetHostPointer / Tim2GetHostAddress;
     //   * a heap buffer (mem_util / ol_load) is already a host pointer, because
     //     heapCtrlReset -> my_mallocInit translated the heap base once at init.
-    // This only works because the emulated RAM block is allocated OUTSIDE
-    // 0x00400000..0x05000000 (see MioPan_InitPs2Memory), so a translated
-    // pointer can never be mistaken for a PS2 address and translated twice.
+    // This only works because no emulated block is allocated where an EE
+    // address could point (see MioPan_InitPs2Memory), so a translated pointer
+    // can never be mistaken for a PS2 address and translated twice.
     if (req->is_spu != 0)
     {
         // An SPU address is an offset into the SPU's own 2 MB, not anything the
@@ -318,6 +320,30 @@ extern "C" int MioPan_FileLoadServe(const MioPan_FileLoadReq *req)
     else if (MioPan_TryGetHostPointer(req->ee_adrs, &target) == 0)
     {
         target = (void *)req->ee_adrs;
+    }
+
+    // A load has to fit the emulated memory it lands in.  On the PS2 a file
+    // bigger than its region ran on into the next one.  Here a region with a
+    // block of its own (the room area, the event and message paks, the
+    // resident 2D pak) has nothing after it but whatever the host keeps
+    // there, so a load that would run past the end of its block is refused,
+    // loudly, and the request completed as a missing file's is, so nothing
+    // waits on it for ever.  A destination outside emulated memory (a port
+    // buffer) is the caller's to size, and is not checked.
+    if (req->is_spu == 0 && target != (void *)0)
+    {
+        unsigned int write_size = (req->is_cmp != 0) ? req->raw_size : request_size;
+        size_t       room       = MioPan_MemoryBytesAvailable((uintptr_t)target);
+
+        if (room != 0 && (size_t)write_size > room)
+        {
+            SDL_Log("[port] file load: file %d (0x%x bytes) does not fit at %p "
+                    "-- 0x%x bytes left in its region; not loaded [%s]",
+                    req->file_no, write_size, (void *)req->ee_adrs,
+                    (unsigned int)room,
+                    req->cmp_file_name != (const char *)0 ? req->cmp_file_name : "");
+            return (int)request_size;
+        }
     }
 
     loaded = MioPan_FileLoadReadData(req, target, &read_size);

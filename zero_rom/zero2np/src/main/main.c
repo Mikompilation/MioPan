@@ -195,18 +195,21 @@ void DebugMemoryCheck(void)
         PRINT_ASSERT("Memory Over!! TEX_2D_ADDR", "");
     }
 
-    // EventObj must fit PACKET2D..EFFECT_WRK1 (0x50000 bytes).
-    if (GetFileSize(EVENT_OBJ) > 0x50000)
+    // EventObj must fit EVENT_DATA..MSG_DATA, and MsgObj MSG_DATA..ROOM1_DATA.
+    // PORT: the ROM tests the PS2's 0x50000 and 0x3d000.  Both paks have a
+    // region of their own on the host (miopan_memory.h), so the bound is that
+    // region's size -- a bigger pak than the disc's still loads.
+    if (GetFileSize(EVENT_OBJ) > MioPan_RegionSize(MIOPAN_REGION_EVENT_DATA))
     {
         PRINT_ASSERT("EventObj Size Is Over", "");
     }
 
-    if (GetFileSize(EVENT_50_OBJ) > 0x50000)
+    if (GetFileSize(EVENT_50_OBJ) > MioPan_RegionSize(MIOPAN_REGION_EVENT_DATA))
     {
         PRINT_ASSERT("Event 50 Obj Size Is Over", "");
     }
 
-    if (GetFileSize(MSG_OBJ) > 0x3d000)
+    if (GetFileSize(MSG_OBJ) > MioPan_RegionSize(MIOPAN_REGION_MSG_DATA))
     {
         PRINT_ASSERT("MsgObj Size Is Over", "");
     }
@@ -345,7 +348,10 @@ void init_Boot_Init(void)
     SetLanguage(GetSystemLanguage());
 
     // Language font/data file ids start at VRAM_TEX_PK2 (+ language offset) ...
-    LoadReq(GetLanguage() + VRAM_TEX_PK2, PACKET2D_ADDR);
+    // PORT: the ROM loads this pak to PACKET2D_ADDR, which the photo codec and
+    // the effects' frame stash reuse as scratch once it is in VRAM.  The port
+    // reads the pak again later, so it gets a region of its own.
+    LoadReq(GetLanguage() + VRAM_TEX_PK2, MIOPAN_RESIDENT_2D_ADDR);
 
     // ... and the language message files at MSG_OBJ.
     LoadReq(GetLanguage() + MSG_OBJ, MSG_DATA_ADDR);
@@ -362,7 +368,7 @@ void end_Boot_Init(void)
 }
 
 /* PORT: the RmlUi menus decode their windows' frame art out of the resident
- * 2D pak while it is still there (miopan_rml_menu_art.h). */
+ * 2D pak once it has arrived (miopan_rml_menu_art.h). */
 extern "C" void MioPan_RmlMenuArtKeepResident(void);
 
 // Wait for every queued load to finish, blit the loaded image to VRAM, then
@@ -371,7 +377,7 @@ GPHASE_ENUM one_Boot_Init(GPHASE_ENUM dummy)
 {
     if (IsLoadEndAll() != 0)
     {
-        PK2SendVram(PACKET2D_ADDR, -1, -1, 0);
+        PK2SendVram(MIOPAN_RESIDENT_2D_ADDR, -1, -1, 0);   /* PORT: see above */
         MioPan_RmlMenuArtKeepResident();   /* PORT */
         SetNextGPhase(GID_BOOT_PADCHECK);
     }

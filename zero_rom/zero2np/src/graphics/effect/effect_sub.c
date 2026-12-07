@@ -105,9 +105,10 @@ static void EffectLeavesLight(float *leaf, short *rgba, short *Color);
 
 void InitEffectSub(void)
 {
-    buf  = (u_long128 *)0x1e79b00;                              /* 122 */
-    buf2 = (u_long128 *)0x1f05b00;                              /* 123 */
-    bufz = (u_long128 *)0x5000000;                              /* 124 */
+    /* The ROM spells all three as literals: 0x1e79b00, 0x1f05b00, 0x5000000. */
+    buf  = (u_long128 *)EFFECT_WRK1_ADDR;                       /* 122 */
+    buf2 = (u_long128 *)EFFECT_WRK2_ADDR;                       /* 123 */
+    bufz = (u_long128 *)EFFECT_ZBUF_ADDR;                       /* 124 */
     SingleLinkListInit(&LeavesList, sizeof(LEAVES_FALL_CTRL));  /* 127 */
 }
 

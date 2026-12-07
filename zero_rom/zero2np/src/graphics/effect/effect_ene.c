@@ -77,6 +77,7 @@
 #include "../../ingame/plyr/unit_ctl.h"         /* GetTrgtRot */
 #include "../../system/pad/vib_manage.h"        /* SetVibrate */
 #include "../../miopan/miopan_memory.h"         /* MioPan_GetHostPointer */
+#include "../../system/os/system.h"             /* EFFECT_WRK1_ADDR */
 #include "../../miopan/rendering/miopan_renderer.h"
 #include "../../sdk/libvu0.h"
 
@@ -3272,7 +3273,8 @@ static void EneDmgLargeHitCtrlMain(void)
                i.e. x * 0x1180: the frame buffer that is currently on screen.
                0x23 on its own is a block address in the middle of nothing. */
             LocalCopyLtoB(0, 0, ((sys_wrk.count + 1) & 1) * 0x1180); /* 2772 */
-            EffImageHalf32((u_int *)MioPan_GetHostPointer(0x1e79b00), 640, 448);
+            EffImageHalf32((u_int *)MioPan_GetHostPointer(EFFECT_WRK1_ADDR),
+                           640, 448);       /* the ROM's literal is 0x1e79b00 */
         }
         else if ((EneDmgLargeHitCtrl.Work[0].CaptureNumber != 0) &&
                  (EneDmgLargeHitCtrl.Work[0].CaptureInterval != 0)) /* 2775 */
@@ -3281,7 +3283,8 @@ static void EneDmgLargeHitCtrlMain(void)
                     % (int)EneDmgLargeHitCtrl.Work[0].CaptureInterval == 0) /* 2776 */
             {
                 LocalCopyLtoB(0, 0, ((sys_wrk.count + 1) & 1) * 0x1180); /* 2777 */
-                EffImageHalf32((u_int *)MioPan_GetHostPointer(0x1e79b00), 640, 448);
+                EffImageHalf32((u_int *)MioPan_GetHostPointer(EFFECT_WRK1_ADDR),
+                               640, 448);   /* the ROM's literal is 0x1e79b00 */
                 EneDmgLargeHitCtrl.Work[0].CaptureNumber--;     /* 2779 */
             }
         }

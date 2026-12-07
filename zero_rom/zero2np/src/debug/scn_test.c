@@ -270,7 +270,7 @@ void SceneTestInit(void)
     ev_seInit();                                                        /* 290 */
     ev_sisInit();                                                       /* 291 */
     ev_eneInit();                                                       /* 292 */
-    ol_loadHeapReset((void *)0x5a6c00, 0x7a8000);                       /* 293 */
+    ol_loadHeapReset((void *)MODEL_HEAP_ADDR, 0x7a8000);               /* 293 */
     ol_load.Init();                                                     /* 294 */
     SetDebugMenuSwitch(0);                                              /* 298 */
     SceneEffectInit();                                                  /* 301 */

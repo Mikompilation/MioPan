@@ -1059,12 +1059,19 @@ int MapLoadInit(int room_no)
     addr = MapDoorAnimInit((uintptr_t *)MioPan_GetHostPointer(ROOM1_DATA_ADDR));
     MapLoadDoorBuff = (void *)MapSkyInit(addr);
 
-    /* Both bounds are host pointers into the same contiguous EE image, so the
-     * midpoint split still lands where the PS2 one did. */
+    /* PORT: the ROM's upper bound is MEM_UTIL_HEAP_ADDR -- the room area runs
+     * from ROOM1_DATA_ADDR up to the next region in the map, so each room
+     * buffer gets half of 0x820000 less the door and sky data.  On the host
+     * the room area is a region with a block of its own (miopan_memory.h), so
+     * the bound is the end of that block: the split is the same, the halves
+     * are the host's.  MapLoadSetFreeMemAddr() and the furniture load's
+     * "ERR ROOM MEM SPACE OVER" both measure a buffer as buff[1] - buff[0],
+     * so they grow with it. */
     MapLoadBuff[0].addr = (char *)((uintptr_t)MapLoadDoorBuff + 0x1ea00);
     MapLoadBuff[1].addr = (char *)MapLoadSetMemSpace(
                               (uintptr_t)MapLoadBuff[0].addr,
-                              (uintptr_t)MioPan_GetHostPointer(MEM_UTIL_HEAP_ADDR));
+                              (uintptr_t)MioPan_RegionHost(MIOPAN_REGION_ROOM_DATA) +
+                                  MioPan_RegionSize(MIOPAN_REGION_ROOM_DATA));
 
     if (room_no >= 0)
     {
