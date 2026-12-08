@@ -3888,7 +3888,21 @@ void ShutdownMeshCache()
 {
     /* Registered after SDL_Init, so this runs while the device is still
      * alive.  Emptying the maps here also makes their static destructors inert
-     * if SDL installs an earlier atexit cleanup of its own. */
+     * if SDL installs an earlier atexit cleanup of its own.
+     *
+     * Nothing here may touch the game thread's thread_local per-frame state
+     * that has a destructor -- g_draws and the other per-frame vectors.  This
+     * runs from atexit, and std::exit() destroys the calling thread's
+     * thread_local objects before it calls atexit functions.  MSVC does
+     * exactly that.  libstdc++ on MinGW queues that teardown with atexit()
+     * itself, when the first thread_local with a destructor is built: in
+     * EnsureRenderer(), just after this was registered, so it runs first there
+     * too.  Clearing g_draws here destroyed its DrawCommands a second time.
+     * MSVC's vector nulls its pointers when destroyed, which hid it;
+     * libstdc++'s keeps them, and every MinGW build crashed on quit in
+     * ~shared_ptr<ResidentMesh>.  The draws drop their references in their
+     * own destructors, in whichever order a runtime runs them: ~ResidentMesh
+     * needs only g_device, which nothing destroys. */
     if (g_device != nullptr)
     {
         SDL_WaitForGPUIdle(g_device);
@@ -3901,9 +3915,7 @@ void ShutdownMeshCache()
         }
     }
     g_inflight_mesh_submissions.clear();
-    g_draws.clear();
-    /* After the draws, which hold references of their own: this drops the
-     * last ones while the device is still alive. */
+    /* The registry's references.  Queued draws hold their own; see above. */
     g_resident_meshes.clear();
     g_pending_texture_uploads.clear();
     g_mesh_cache.clear();
@@ -3936,9 +3948,6 @@ void ShutdownMeshCache()
         }
         *stream = StreamTransfer{};
     }
-    g_animated_mesh_vertices_stream.clear();
-    g_vertex_light_states.clear();
-    g_fragment_light_states.clear();
     ReleaseDepthProbeResources();
     ReleaseRayTracingResources();
     ReleaseCachedShaders();
