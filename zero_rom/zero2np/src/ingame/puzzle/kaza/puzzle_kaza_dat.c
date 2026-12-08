@@ -13,6 +13,10 @@
 // rather than laid out in .data -- which is why puzzle_kaza_dat.o has both a
 // .ctors entry and 0x1d8 of .text despite exporting no function.
 //
+// PORT: here they are constant-initialized instead (fixed_array.h), because
+// kaza_pzl.c and kaza2_pzl.c copy their pointers out at start-up and the
+// port cannot rely on the ROM's constructor order.
+//
 // Extracted from .data 0x33d7f0 / .rodata 0x3c45b0 and verified byte-for-byte
 // against the ROM.  The tex0 values are GS TEX0 register words naming the
 // pak's texture pages and are reproduced as stored rather than decoded.
