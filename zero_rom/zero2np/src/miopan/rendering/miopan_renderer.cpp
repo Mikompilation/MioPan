@@ -1420,6 +1420,9 @@ struct GeometrySnapshotDraw
 {
     GeometryDrawKey key;
     float model[16];
+    /* GeometryDrawIsEligible() of the draw, kept because the pairing reads
+     * last frame's snapshot after its draws are gone. */
+    bool eligible = false;
 };
 
 /* The previous logical frame, and the one being presented.  Swapped at the end
@@ -8836,7 +8839,8 @@ const GeometrySnapshotDraw &SnapshotOf(const std::vector<GeometrySnapshotDraw> &
  *
  * A streamed draw pairs in order: each takes the first draw of the same shape
  * at or after the last streamed pairing, looking no further than
- * kGeometryPairWindow ahead.  One with no partner in reach is new and pairs
+ * kGeometryPairWindow ahead -- counted in last frame's streamed 3D draws, the
+ * only ones it could pair with.  One with no partner in reach is new and pairs
  * with nothing, and the next resumes where the last pairing left off; draws of
  * last frame that were stepped over are gone.  Order is what keeps like-shaped
  * parts apart -- the two legs of one model are drawn in the same order every
@@ -8886,11 +8890,17 @@ void PairGeometryDraws()
 {
     const std::vector<GeometrySnapshotDraw> &prev = g_geo_prev_draws;
     const std::vector<GeometrySnapshotDraw> &curr = g_geo_curr_draws;
-    /* Last frame's draws of each kind, by index.  Scratch kept across ticks,
-     * so pairing allocates nothing once warm.  The streamed pass walks its
-     * own list: the window is counted in streamed draws, or a room's hundred
-     * resident units ahead of the characters would put them out of reach. */
+    /* Each frame's draws of each kind, by index.  Scratch kept across ticks,
+     * so pairing allocates nothing once warm.  The streamed pass walks lists
+     * of its own, and only of draws it could pair: the window is counted in
+     * those, or whatever else is queued ahead of the characters would put
+     * them out of reach -- a room's hundred resident units, or the 2D the
+     * frame draws first, which outdoors is mostly the sky.  On chapter 1's
+     * overlook ~186 draws that could never pair stood before Mio's first,
+     * three windows' worth, so none of her 54 parts ever paired and she
+     * moved at the tick rate under a camera moving at the display's. */
     thread_local std::vector<uint32_t> streamed;
+    thread_local std::vector<uint32_t> curr_streamed;
     thread_local std::vector<uint32_t> resident;
     thread_local std::vector<char> taken;
     try
@@ -8898,11 +8908,25 @@ void PairGeometryDraws()
         g_geo_pairs.assign(curr.size(), -1);
         taken.assign(prev.size(), 0);
         streamed.clear();
+        curr_streamed.clear();
         resident.clear();
         for (size_t k = 0; k < prev.size(); k++)
         {
-            (prev[k].key.mesh != nullptr ? resident : streamed)
-                .push_back((uint32_t)k);
+            if (prev[k].key.mesh != nullptr)
+            {
+                resident.push_back((uint32_t)k);
+            }
+            else if (prev[k].eligible)
+            {
+                streamed.push_back((uint32_t)k);
+            }
+        }
+        for (size_t i = 0; i < curr.size(); i++)
+        {
+            if (curr[i].key.mesh == nullptr && GeometryDrawIsEligible(g_draws[i]))
+            {
+                curr_streamed.push_back((uint32_t)i);
+            }
         }
     }
     catch (const std::bad_alloc &)
@@ -8912,12 +8936,9 @@ void PairGeometryDraws()
     }
 
     size_t next = 0;
-    for (size_t i = 0; i < curr.size() && next < streamed.size(); i++)
+    for (size_t j = 0; j < curr_streamed.size() && next < streamed.size(); j++)
     {
-        if (!GeometryDrawIsEligible(g_draws[i]) || curr[i].key.mesh != nullptr)
-        {
-            continue;
-        }
+        const size_t i = curr_streamed[j];
         const size_t end =
             std::min(streamed.size(), next + kGeometryPairWindow);
         size_t found = end;
@@ -8937,12 +8958,12 @@ void PairGeometryDraws()
         /* A run of like-shaped draws back to back (the two legs) pairs in
          * order only while it is as long as last frame's.  When one member
          * came or went there is no telling which, so the whole run goes
-         * unblended this tick rather than shifted by one. */
+         * unblended this tick rather than shifted by one.  Both runs are
+         * counted in the lists above, so a draw neither side could pair
+         * cannot split one run and not the other. */
         size_t curr_run = 1;
-        while (i + curr_run < curr.size() &&
-               curr[i + curr_run].key.mesh == nullptr &&
-               GeometryDrawIsEligible(g_draws[i + curr_run]) &&
-               curr[i + curr_run].key.SameShape(curr[i].key))
+        while (j + curr_run < curr_streamed.size() &&
+               curr[curr_streamed[j + curr_run]].key.SameShape(curr[i].key))
         {
             curr_run++;
         }
@@ -8954,7 +8975,7 @@ void PairGeometryDraws()
         }
         if (curr_run != prev_run)
         {
-            i += curr_run - 1;
+            j += curr_run - 1;
             next = found + prev_run;
             continue;
         }
@@ -9056,6 +9077,7 @@ void CaptureGeometrySnapshot(int extra)
         snapshot.key.texture = draw.texture;
         snapshot.key.mesh = draw.resident_mesh ? draw.resident.get() : nullptr;
         snapshot.key.flags = GeometryDrawFlags(draw);
+        snapshot.eligible = GeometryDrawIsEligible(draw);
         std::memcpy(snapshot.model, draw.model, sizeof(snapshot.model));
     }
     for (size_t vertex = 0; vertex < g_vertices.size(); vertex++)

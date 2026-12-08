@@ -737,8 +737,10 @@ behaviour, invisible rather than wrong).
 
 - **Streamed draws pair in order.** Each takes the first draw of the same
   *shape* — `(vertex_count, texture, flags)` — at or after the last streamed
-  pairing, at most `kGeometryPairWindow` (64) streamed draws ahead.  No partner
-  in reach means new; draws stepped over are gone.  Position in `g_vertices`
+  pairing, at most `kGeometryPairWindow` (64) streamed draws ahead — counted
+  only among draws it could pair, the eligible streamed ones of each frame
+  (`GeometrySnapshotDraw::eligible` for last frame's).  No partner in reach
+  means new; draws stepped over are gone.  Position in `g_vertices`
   is *not* identity (every insertion shifts it), so a paired draw's two spans
   sit at different offsets and `ApplyGeometryVertexBlend()` addresses them
   separately.  Order is what keeps like-shaped parts (two legs) apart; a run of
@@ -756,6 +758,16 @@ every few ticks at the head of the list, and the candle's effect sprites come
 and go between the characters' parts, so Mio fell out of the prefix for a whole
 tick every second or so and snapped — "character movement feels choppy" (user,
 2026-10-22).  See Part 11 for the measurements and the harness.
+
+**And the window used to count draws that could never pair** — every
+non-resident draw of last frame, 2D included.  Outdoors the frame's 2D comes
+first, mostly sky, and on chapter 1's overlook ~186 such draws stood ahead of
+Mio's first: three windows' worth, so none of her 54 parts ever paired and she
+moved at the tick rate under a smoothly moving camera — "the character always
+stutters, like it jumps" on the first camera down the hill (user,
+2026-12-08).  Both frames' streamed lists now hold only eligible draws, and
+like-shaped runs are counted in those lists on both sides.  Part 11, "The sky
+pushed Mio out of reach".
 
 **The `geo` figure in the profiler summary is the share of 3D draws that
 paired**, and it is what says whether this is doing anything:
@@ -1242,10 +1254,61 @@ units refolded and resident instances reordered every tick: 8.2 M streamed
 survivors, 32 paired wrongly (0.0004%, chance shape collisions), 2.4% left
 unpaired (mostly runs that changed length, by design); 80,286 reordered
 resident instances, every one paired with itself.  Rebuild it rather than keep
-it: extract those definitions with `sed`, replace
-`GeometryDrawIsEligible(g_draws[...])` with `true`.
+it: extract those definitions with `sed` and stub `DrawCommand` /
+`GeometryDrawIsEligible()` -- not with `true` any more; see the sky section below.
 
 The same three apply to the field loop's repeat and are fixed there too.
+
+### The sky pushed Mio out of reach — fixed (2026-12-08)
+
+Reported with display-rate smoothing on: on some cameras Mio "always
+stutters, like it jumps"; the example was chapter 1's first camera down the
+hill after the overlook pan (room 65).  Not performance.  The per-tick trace
+said it at once: **0 of Mio's 54 draws paired, every tick**, 3D pairing 88.5%.
+A probe at her first draw showed the streamed cursor still at 0 and her
+partner at position 186 of last frame's streamed list — past the 64-draw
+window, behind draws the pass could never pair (Part 8).  How much of that
+there is depends on the shot, which is why only some cameras showed it.
+
+Mio's draws are the ones queued inside `DrawGirl()`: `DrawCommand::rt_player`.
+The measure that shows it is **how much of a tick's on-screen motion of hers
+lands in one present** (her NDC centroid through each present's `mvp`):
+1/8 when it is spread evenly at 240 Hz, 1.0 when she is not blended.
+
+| overlook, 240 Hz, 240 ticks | before | after |
+|---|---|---|
+| Mio's draws paired | 0 / 54 every tick | 54 / 54 every tick |
+| 3D draws paired | 88.5% | 100% |
+| largest single present's share of a tick's motion | 0.99 | 0.14 |
+
+The user then drove from the overlook to the village with the fix and a
+trace on: every shot, the moving room-65 cameras down the hill included, had
+Mio paired on every tick but the cut tick, share 0.144–0.151.  Mio stood at
+about (-10498, -1716, 17326) and (-8723, -1464, 15634) on the first two
+downhill cameras (special, 4-corner), for a teleport next time.
+
+The offline harness, rebuilt against both versions: 20,000 random ticks,
+sky 0..320 2D draws at the head, effect sprites between parts, transient 3D
+meshes, objects culled in and out, resident units shuffled.  Feed the
+snapshot's `eligible` now; stubbing eligibility to `true` would hide this.
+
+| sky draws | old correct / wrong | new correct / wrong |
+|---|---|---|
+| 0 | 99.06% / 237 | 99.82% / 42 |
+| up to 40 | 99.01% / 260 | 99.81% / 54 |
+| up to 320 | 25.41% / 49 | 99.82% / 42 |
+
+(of ~2.2 M streamed survivors; resident 100% / 0 throughout.)  Fewer wrong
+pairs even without sky, because a sprite between two like-shaped parts no
+longer splits one frame's run and not the other's.
+
+Reaching the overlook without input: `StartChapter(0)` at the title; press
+START only once a movie has played ~90 frames — at 2 frames ev1559 wedged on
+`EV_STOP` with the event wait flag stuck; CROSS through `EVENTMSG_DISP`.  The
+pad comes back when ev1559 runs `PLYR_PAD` (~frame 970), but the event camera
+flag stays up until Mio walks off, so gate a script on the event pad lock
+(`evPlyrLockCnt`) rather than on the camera.  Stick right there walks her
+into the slope; the way down is the user's drive above.
 
 ### Effects the CPU projected — fixed (2026-10-22)
 
