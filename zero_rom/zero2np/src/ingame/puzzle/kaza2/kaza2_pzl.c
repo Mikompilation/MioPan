@@ -130,6 +130,10 @@ static void (*kaza_pzl_disp_func[6])(int, int, u_char) =    /* data 3193c8 */
 static KAZA_PZL_CTRL kaza_pzl_ctrl;                         /* bss 4b4168 */
 static KAZA_PZL_DISP kaza_pzl_disp;                         /* bss 4b4190 */
 
+/* Panel index -> its wing-colour ring, copied out of puzzle_kaza_dat.o's rings
+ * by the file's static constructor, as board 1's is.  MinGW ran this one
+ * before the rings were built, copied nulls, and crashed on the first turn;
+ * the rings are constant-initialized now (fixed_array.h). */
 static int *kaza2_panel_color[5] =                          /* bss 4b41b0 */
 {
     &kaza2_panel_center[0],

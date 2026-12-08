@@ -124,7 +124,10 @@ static KAZA_PZL_DISP kaza_pzl_disp;                         /* bss 4b41f0 */
 
 /* Panel index -> its wing-colour ring.  Built by the file's static
  * constructor, since reference_fixed_array's storage pointer is not a
- * link-time constant. */
+ * link-time constant.  It copies puzzle_kaza_dat.o's pointers, so those must
+ * already be in place: in the port they are, being constant-initialized
+ * (fixed_array.h).  Before that, MSVC and Linux builds ran this constructor
+ * first, copied nulls, and crashed on the board's first turn. */
 static int *kaza_panel_color[5] =                           /* bss 4b4210 */
 {
     &kaza_panel_center[0],
