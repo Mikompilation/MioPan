@@ -160,7 +160,7 @@ typedef struct MioPan_ConfigPaths
  */
 typedef struct MioPan_ConfigDeveloper
 {
-    int debug_menu;      /* 0 off, 1 SELECT opens the ROM's debug menu */
+    int debug_menu;      /* 0 SELECT opens the map (retail), 1 the ROM's debug menu */
 } MioPan_ConfigDeveloper;
 
 /*
