@@ -398,10 +398,28 @@ int CFEneEntry::Release(void)
     return ret;                                                        /* 403 */
 }
 
+/* PORT: bounds.  Mission Mode reuses ingame_wrk.mChapterNo for the mission ID
+ * (mission_sel.c: IngameWrkInit(iMissionID, ...), 0..24), and the ROM indexes
+ * [iResionId][iChapterNo] with no check -- the shipped EU ELF's GetPbyRand
+ * (0x1722e8) is the same region * 11 + chapter, and its table the same 66
+ * cells.  Past a row is just a neighbouring cell, and that pick is kept: it is
+ * what the game always did.  Past the whole table, though, are the spawn-point
+ * floats of aFuyuAppearTbl, read as {pOne, iNum}.  Mission 22 in area 43
+ * (region 4) lands on cell 66, the first past the end: on the PS2 that is
+ * pOne 0x45f96800 (7981.0f), outside its 32 MB, and here a wild pointer that
+ * FuyuLoadReq() faulted on as the mission's first frame of free play began.
+ * Such a cell gets the empty set, which aFuyuGhostTbl[0][0] already points at. */
 FUYU_GHOST_ONE_DATA *CFEneEntry::GetPbyRand(int iAreaNo, int iChapterNo)
 {
     int iResionId = GetResionId(iAreaNo);                              /* 409 */
-    FUYU_GHOST_DATA *pFD = &aFuyuGhostTbl[iResionId][iChapterNo];      /* 411 */
+    int iCell     = iResionId * CHAPTER_MAX_NUM + iChapterNo;
+
+    if (iCell < 0 || iCell >= RESION_MAX_NUM * CHAPTER_MAX_NUM) {
+        return aFuyuGhostTbl[0][0].pOne;
+    }
+
+    FUYU_GHOST_DATA *pFD = &aFuyuGhostTbl[iCell / CHAPTER_MAX_NUM]
+                                         [iCell % CHAPTER_MAX_NUM];    /* 411 */
 
     return pFD->pOne + GetRandValI(pFD->iNum);                         /* 413 */
 }
