@@ -13,14 +13,39 @@
 #include "ev_se.h"
 
 #include "../../../common/utility2.h"       // PRINT_ASSERT / PRINT_WARNING
+#include "../../../system/eeiop/cddat.h"    // GetFileExtLabel / GetFileNum -- PORT
 #include "../../../system/eeiop/sndbank.h"  // SndBankNew / Release / IsReady / GetFileNo
 
 #define EV_SE_ROOM_MAX 66
 #define EV_SE_FILE_MAX 5
 
+/* PORT: GetFileExtLabel() of every .hxd in the file table (all 676 of them,
+ * and no other kind); see EvSeBankFile(). */
+#define EV_SE_EXT_HXD 12
+
 static int ev_se_reg_files[EV_SE_ROOM_MAX][EV_SE_FILE_MAX]; /* bss 47b3d0 */
 static int sb_ids[2][EV_SE_FILE_MAX];                       /* bss 47b8f8 */
 static int ev_se_toggle;                                    /* sbss 3f4c54 */
+
+/* PORT: the bank an EV_SOUND_LOAD meant.  Scripts name a bank by its body,
+ * whose header is the file before it -- with one exception in the shipped
+ * data.  mission.obj, byte-identical on the EU disc and in the Feb 2004
+ * prototype, registers YAMIA_SE_BTL_HXD (3260) for room 58 at offset 0x5c30
+ * and releases the same number at 0x5c70, and nothing in it plays from that
+ * bank.  Loaded as written, the "header" is the file below it -- suis_se_btl's
+ * body -- and CheckHXDData() stopped the game as Mission 25 began.  The
+ * release build had that assert compiled out (none of its strings are in the
+ * EU ELF), so on a PS2 the preload was junk nothing read.  Here the bank that
+ * header heads is loaded instead.  Only the load is mapped: the table keeps
+ * the script's number, so its own EV_SOUND_RELEASE still finds the entry and
+ * saves are unchanged. */
+static int EvSeBankFile(int file_no)
+{
+    if (file_no < GetFileNum() && GetFileExtLabel(file_no) == EV_SE_EXT_HXD)
+        return file_no + 1;
+
+    return file_no;
+}
 
 void ev_seInit(void)
 {
@@ -141,6 +166,7 @@ void ev_seChangeRoom(int room_id)
         file_no = ev_se_reg_files[room_id][i];
         if (file_no >= 0) {
             /* The bank's header pak is always the file immediately before it. */
+            file_no = EvSeBankFile(file_no);                    /* PORT */
             sb_ids[ev_se_toggle][i] = SndBankNew(file_no, file_no - 1, -1);
         }
     }
