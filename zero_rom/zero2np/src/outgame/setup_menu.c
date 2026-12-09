@@ -37,6 +37,7 @@
 #include "../graphics/graph2d/message.h"    // PrintMsg
 #include "../graphics/graph2d/tim2.h"       // PK2SendVram
 #include "../ingame/clear/prg/clear_flg.h"  // clear_flg_ctrl
+#include "../ingame/event/prg/ev_main.h"    // EventDataLoadReq -- PORT, from the retail build
 #include "../ingame/menu/zero2_anim2d.h"    // Zero2Anim2D_*
 #include "../ingame/plyr/plyr_mdl.h"        // SetPlyrMdlNo / SetSisterMdlNo / ...
 #include "../main/gphase.h"                 // SetNextGPhase / GID_*
@@ -346,6 +347,20 @@ void SetupMenuMain(void)                                                /* 290 *
         case SETUP_MENU_NEXT_GAME:
             if (setup_menu_disp.fade_anim_timer >= SETUP_MENU_FADE_TIME) /* 317 */
             {
+                /* PORT: from the shipped EU build -- reload the story's
+                 * event script before resuming it.  A mission loads
+                 * MISSION_OBJ over the same address (mission_sel.c,
+                 * MissionSubOK), and nothing on the way back out puts
+                 * EVENT_OBJ back: Load Game's EventDataLoadReq() ran before
+                 * the mission.  The prototype resumed the story on the
+                 * mission's script, and the restored event conditions read
+                 * its bytes -- an event id of 0xffff tripped ev_state's
+                 * bounds check on the first STORY_NORMAL frame after any
+                 * mission.  The retail ELF calls EventDataLoadReq() right
+                 * here (0x213f4c, ahead of SetTitleLoadFlg(0) and
+                 * SetNextGPhase(0x42)); it is its fourth caller, beside the
+                 * three the prototype has. */
+                EventDataLoadReq();
                 SetTitleLoadFlg(0);                                     /* 318 */
                 SetNextGPhase(GID_STORY_LOAD_MISSION_SAVE);             /* 319 */
             }
