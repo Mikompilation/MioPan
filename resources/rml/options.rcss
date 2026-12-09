@@ -165,13 +165,6 @@
     width: 168dp;
 }
 
-.slider .value
-{
-    width: 58dp;
-    text-align: right;
-    padding-right: 4dp;
-}
-
 .action-value
 {
     padding: 0 12dp;
@@ -221,16 +214,34 @@
     color: #f4ebde;
 }
 
-/* A slider: a well with the crimson fill inside it. */
-.track
+/* A slider takes a choice's place between the arrows: its value centred in
+ * the same column, and under it a gold hairline with the fill and a knob.
+ * The whole slot is the hit area for a drag; the hairline is what the
+ * pointer's position is measured along (DragTo). */
+.slide
 {
     display: inline-block;
     position: relative;
-    width: 120dp;
-    height: 5dp;
-    margin: 0 4dp;
-    background-color: #1a1410;
-    border: 1dp #6b5528;
+    width: 168dp;
+    height: 19dp;
+}
+
+.slide .value
+{
+    display: block;
+    width: 100%;
+    min-width: 0;
+}
+
+.track
+{
+    display: block;
+    position: absolute;
+    left: 6dp;
+    right: 6dp;
+    bottom: 2.5dp;
+    height: 1dp;
+    background-color: #6b552899;
 }
 
 .fill
@@ -238,10 +249,26 @@
     display: block;
     position: absolute;
     left: 0;
-    top: 0;
-    bottom: 0;
+    top: -0.5dp;
+    height: 2dp;
     width: 0%;
     background-color: #8a6a2e;
+}
+
+.knob
+{
+    display: block;
+    position: absolute;
+    right: -1.5dp;
+    top: -1dp;
+    width: 3dp;
+    height: 4dp;
+    background-color: #b8913e;
+}
+
+.row.selected .track
+{
+    background-color: #b8913eaa;
 }
 
 .row.selected .fill
@@ -249,9 +276,20 @@
     background-color: #e8902e;
 }
 
-.row.disabled .fill
+.row.selected .knob
+{
+    background-color: #fff0c8;
+}
+
+.row.disabled .track
 {
     background-color: #2a1c1d;
+}
+
+.row.disabled .fill,
+.row.disabled .knob
+{
+    background-color: #3a2a22;
 }
 
 /* ---- help and prompts ------------------------------------------------- */

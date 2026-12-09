@@ -467,6 +467,36 @@ std::string GpuBackendHelp()
     return text;
 }
 
+bool Smoothing()
+{
+    return MioPan_RendererGetSmoothingMode() == MIOPAN_SMOOTHING_DISPLAY ||
+           MioPan_RendererGetExtraPresents() != 0;
+}
+
+/* The one frame-rate choice the menu offers.  Unlocked presents once per
+ * monitor refresh with the camera and the world blended between the game's
+ * ticks; Original presents each tick once, as the PS2 did.  The separate
+ * knobs stay in the menu bar's Frame smoothing menu. */
+bool FramerateUnlocked()
+{
+    return Smoothing() && MioPan_RendererGetPresentInterpolation() != 0;
+}
+
+void SetFramerateUnlocked(bool unlocked)
+{
+    if (unlocked)
+    {
+        MioPan_RendererSetSmoothingMode(MIOPAN_SMOOTHING_DISPLAY);
+        MioPan_RendererSetPresentInterpolation(1);
+        MioPan_RendererSetGeometryInterpolation(1);
+    }
+    else
+    {
+        MioPan_RendererSetSmoothingMode(MIOPAN_SMOOTHING_FIELD);
+        MioPan_RendererSetExtraPresents(0);
+    }
+}
+
 Page DisplayPage()
 {
     Page page{"display", "Display", {}};
@@ -499,6 +529,13 @@ Page DisplayPage()
             },
             [](int index) { MioPan_RendererSetVsync(kModes[index]); }));
     }
+    rows.push_back(Choice(
+        "Framerate",
+        Fixed("Original keeps the PS2's frame rate. Unlocked draws a frame at "
+              "every refresh of your monitor; the game itself still runs at "
+              "its own speed."),
+        {"Original", "Unlocked"}, [] { return FramerateUnlocked() ? 1 : 0; },
+        [](int unlocked) { SetFramerateUnlocked(unlocked != 0); }));
     {
         Row backend = Choice("Graphics backend", GpuBackendHelp, {},
                              [] {
@@ -693,12 +730,6 @@ int Log2(int value)
     return bits;
 }
 
-bool Smoothing()
-{
-    return MioPan_RendererGetSmoothingMode() == MIOPAN_SMOOTHING_DISPLAY ||
-           MioPan_RendererGetExtraPresents() != 0;
-}
-
 void GetFinder(int *enable, float values[4])
 {
     MioPan_RendererGetFinderMask(enable, &values[0], &values[1], &values[2],
@@ -798,54 +829,12 @@ Page GraphicsPage()
         rows.push_back(std::move(msaa));
     }
     rows.push_back(Choice(
-        "Texture filtering",
+        "Anisotropic filtering (AF)",
         Fixed("Anisotropic filtering keeps floors sharp at grazing angles. "
               "Close to free."),
         {"Off", "2x", "4x", "8x", "16x"},
         [] { return std::clamp(Log2(MioPan_RendererGetAnisotropy()), 0, 4); },
         [](int index) { MioPan_RendererSetAnisotropy(1 << index); }));
-
-    rows.push_back(Heading("Motion"));
-    rows.push_back(Toggle(
-        "Display-rate smoothing",
-        Fixed("Present once per monitor refresh, each frame blended to the "
-              "moment it reaches the screen. The game still runs at its own "
-              "pace."),
-        [] { return MioPan_RendererGetSmoothingMode() == MIOPAN_SMOOTHING_DISPLAY; },
-        [](bool on) {
-            MioPan_RendererSetSmoothingMode(on ? MIOPAN_SMOOTHING_DISPLAY
-                                               : MIOPAN_SMOOTHING_FIELD);
-        }));
-    {
-        Row extra = Choice(
-            "Extra frames",
-            Fixed("Without display-rate smoothing: frames shown between the "
-                  "game's own, at up to 60 a second."),
-            {"Off", "1 extra", "2 extra", "3 extra"},
-            [] { return MioPan_RendererGetExtraPresents(); },
-            [](int extra) { MioPan_RendererSetExtraPresents(extra); });
-        extra.count_of = [] {
-            return std::clamp(MioPan_RendererGetMaxExtraPresents() + 1, 1, 4);
-        };
-        extra.enabled = [] {
-            return MioPan_RendererGetSmoothingMode() != MIOPAN_SMOOTHING_DISPLAY;
-        };
-        rows.push_back(std::move(extra));
-    }
-    rows.push_back(When(
-        Toggle("Interpolate camera",
-               Fixed("Move the camera between the game's frames. Off repeats "
-                     "the same picture."),
-               [] { return MioPan_RendererGetPresentInterpolation() != 0; },
-               [](bool on) { MioPan_RendererSetPresentInterpolation(on ? 1 : 0); }),
-        Smoothing));
-    rows.push_back(When(
-        Toggle("Interpolate motion",
-               Fixed("Move characters and objects between the game's frames "
-                     "too, not only the camera."),
-               [] { return MioPan_RendererGetGeometryInterpolation() != 0; },
-               [](bool on) { MioPan_RendererSetGeometryInterpolation(on ? 1 : 0); }),
-        [] { return Smoothing() && MioPan_RendererGetPresentInterpolation() != 0; }));
 
     rows.push_back(Heading("Lighting and effects"));
     rows.push_back(Choice(
@@ -866,20 +855,6 @@ Page GraphicsPage()
         {"Off", "PS2", "Native resolution"},
         [] { return MioPan_RendererGetFilmGrain(); },
         [](int mode) { MioPan_RendererSetFilmGrain(mode); }));
-    rows.push_back(Slider(
-        "Cut-out sharpening",
-        Fixed("Restores the crisp alpha edge on foliage, fences and hair "
-              "when the picture is drawn above the PS2's size."),
-        0.0f, 1.0f, 0.05f, [] { return MioPan_RendererGetAlphaSharpen(); },
-        [](float value) { MioPan_RendererSetAlphaSharpen(value); },
-        Format("%.2f")));
-    rows.push_back(Slider(
-        "Cut-out threshold",
-        Fixed("Discards any texel fainter than this. A blunter tool; 0 is "
-              "off."),
-        0.0f, 1.0f, 0.05f, [] { return MioPan_RendererGetAlphaCutoff(); },
-        [](float value) { MioPan_RendererSetAlphaCutoff(value); },
-        Format("%.2f")));
 
     rows.push_back(Heading("Viewfinder surround"));
     rows.push_back(Toggle(
@@ -1512,11 +1487,16 @@ std::string RowRml(const Row &row, int page, int index)
         rml += "<span class=\"arrow left\">" + std::string(kArrowLeft) + "</span>";
         if (row.kind == RowKind::Slider)
         {
-            rml += "<span class=\"track\" id=\"" + id +
+            /* The value where a choice's goes, the gauge under it. */
+            rml += "<span class=\"slide\"><span class=\"value\" id=\"" + id +
+                   "-value\"></span><span class=\"track\" id=\"" + id +
                    "-track\"><span class=\"fill\" id=\"" + id +
-                   "-fill\"></span></span>";
+                   "-fill\"><span class=\"knob\"></span></span></span></span>";
         }
-        rml += "<span class=\"value\" id=\"" + id + "-value\"></span>";
+        else
+        {
+            rml += "<span class=\"value\" id=\"" + id + "-value\"></span>";
+        }
         rml += "<span class=\"arrow right\">" + std::string(kArrowRight) + "</span>";
     }
     rml += "</span></div>";
@@ -1985,7 +1965,7 @@ void HandlePointer(Rml::Event &event)
     if (event == Rml::EventId::Mousedown)
     {
         if (row != nullptr && row->kind == RowKind::Slider && row->IsEnabled() &&
-            HasAncestorClass(target, "track", nullptr))
+            HasAncestorClass(target, "slide", nullptr))
         {
             g_opt.dragging = ref;
             DragTo(*row, mouse_x);

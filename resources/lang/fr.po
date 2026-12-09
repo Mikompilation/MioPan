@@ -9,20 +9,11 @@ msgstr "%.0f nits"
 msgid "(Not available with the current settings.)"
 msgstr "(Indisponible avec les réglages actuels.)"
 
-msgid "1 extra"
-msgstr "1 supplémentaire"
-
 msgid "1.00 is the original frame; smaller covers part of the picture."
 msgstr "1,00 conserve le cadre d'origine ; une valeur inférieure masque une partie de l'image."
 
 msgid "1.00x turns the view as far as the controller turns."
 msgstr "À 1,00×, la vue tourne autant que la manette."
-
-msgid "2 extra"
-msgstr "2 supplémentaires"
-
-msgid "3 extra"
-msgstr "3 supplémentaires"
 
 msgid "A copy of your game disc. MioPan plays straight from it."
 msgstr "Une copie de votre disque de jeu. MioPan la lit directement."
@@ -47,6 +38,9 @@ msgstr "Rétablir les quatre valeurs à 1,00 pour désactiver la correction."
 
 msgid "All three back to the game's setting."
 msgstr "Rétablir les réglages du jeu pour les trois commandes."
+
+msgid "Anisotropic filtering (AF)"
+msgstr "Filtrage anisotrope (AF)"
 
 msgid "Anisotropic filtering keeps floors sharp at grazing angles. Close to free."
 msgstr "Le filtrage anisotrope garde les sols nets en vue rasante, à faible coût."
@@ -168,12 +162,6 @@ msgstr "Personnalisé"
 msgid "Custom ratio"
 msgstr "Format personnalisé"
 
-msgid "Cut-out sharpening"
-msgstr "Netteté des contours transparents"
-
-msgid "Cut-out threshold"
-msgstr "Seuil de transparence"
-
 msgid "D-pad steering"
 msgstr "Déplacement à la croix"
 
@@ -192,14 +180,8 @@ msgstr "DIFFICULTÉ"
 msgid "Disc image"
 msgstr "Image disque"
 
-msgid "Discards any texel fainter than this. A blunter tool; 0 is off."
-msgstr "Élimine les texels moins opaques que ce seuil. Réglage moins précis ; 0 le désactive."
-
 msgid "Display"
 msgstr "Affichage"
-
-msgid "Display-rate smoothing"
-msgstr "Fluidité selon l'écran"
 
 msgid "Easy"
 msgstr "Facile"
@@ -231,9 +213,6 @@ msgstr "Quitter le jeu ?"
 msgid "Expansion knee"
 msgstr "Début de l'expansion"
 
-msgid "Extra frames"
-msgstr "Images supplémentaires"
-
 msgid "File"
 msgstr "Dossier"
 
@@ -258,11 +237,11 @@ msgstr "Effacer la dérive apprise. Posez la manette immobile pour la recalibrer
 msgid "Found it. Starting the game..."
 msgstr "Trouvé. Lancement du jeu..."
 
-msgid "Frame Rate"
-msgstr "Fréquence d'images"
-
 msgid "Frame size"
 msgstr "Taille de l'image"
+
+msgid "Framerate"
+msgstr "Fréquence d'images"
 
 msgid "Function Upgrades"
 msgstr "Améliorations des fonctions"
@@ -368,12 +347,6 @@ msgstr "En arrière-plan"
 
 msgid "Installed: %d costume%s and %d accessory set%s."
 msgstr "Costumes installés : %1$d ; ensembles d'accessoires : %3$d."
-
-msgid "Interpolate camera"
-msgstr "Interpoler la caméra"
-
-msgid "Interpolate motion"
-msgstr "Interpoler les mouvements"
 
 msgid "Invert gyro X"
 msgstr "Inverser X gyroscopique"
@@ -492,9 +465,6 @@ msgstr "Choix de mission"
 msgid "Mono"
 msgstr "Mono"
 
-msgid "Motion"
-msgstr "Mouvement"
-
 msgid "Mouse"
 msgstr "Souris"
 
@@ -506,12 +476,6 @@ msgstr "Rétablir la visée à la souris par défaut."
 
 msgid "Mouse sensitivity"
 msgstr "Sensibilité de la souris"
-
-msgid "Move characters and objects between the game's frames too, not only the camera."
-msgstr "Interpoler aussi les personnages et les objets entre les images du jeu."
-
-msgid "Move the camera between the game's frames. Off repeats the same picture."
-msgstr "Interpoler la caméra entre les images. Désactivé : répéter la même image."
 
 msgid "Movement"
 msgstr "Déplacement"
@@ -573,8 +537,14 @@ msgstr "Activé évite le déchirement ; désactivé n'attend pas. Dernière ima
 msgid "Options"
 msgstr "Options"
 
+msgid "Original"
+msgstr "D'origine"
+
 msgid "Original (PS2)"
 msgstr "Original (PS2)"
+
+msgid "Original keeps the PS2's frame rate. Unlocked draws a frame at every refresh of your monitor; the game itself still runs at its own speed."
+msgstr "D'origine conserve la fréquence de la PS2. Débloquée affiche une image à chaque rafraîchissement de l'écran ; le jeu garde sa vitesse."
 
 msgid "Other releases will not work."
 msgstr "Les autres versions ne fonctionneront pas."
@@ -626,9 +596,6 @@ msgstr "Temps"
 
 msgid "Play time  %03d:%02d:%02d"
 msgstr "Temps de jeu  %03d:%02d:%02d"
-
-msgid "Present once per monitor refresh, each frame blended to the moment it reaches the screen. The game still runs at its own pace."
-msgstr "Afficher une image interpolée à chaque rafraîchissement de l'écran. Le rythme du jeu reste inchangé."
 
 msgid "Presenting in HDR."
 msgstr "Affichage en HDR."
@@ -707,9 +674,6 @@ msgstr "Rétablir les valeurs par défaut"
 
 msgid "Restore the game's default settings?"
 msgstr "Rétablir les réglages du jeu ?"
-
-msgid "Restores the crisp alpha edge on foliage, fences and hair when the picture is drawn above the PS2's size."
-msgstr "Rétablit les contours nets du feuillage, des clôtures et des cheveux au-delà de la résolution PS2."
 
 msgid "Resume"
 msgstr "Reprendre"
@@ -852,9 +816,6 @@ msgstr "TIM2"
 msgid "Tank"
 msgstr "Classique"
 
-msgid "Texture filtering"
-msgstr "Filtrage des textures"
-
 msgid "That disc image does not hold Fatal Frame II. Choose an image of your own copy of the game."
 msgstr "Cette image disque ne contient pas Project Zero II. Choisissez une image de votre propre copie du jeu."
 
@@ -939,6 +900,9 @@ msgstr "Type C"
 msgid "Type-"
 msgstr "Type-"
 
+msgid "Unlocked"
+msgstr "Débloquée"
+
 msgid "Upscaling"
 msgstr "Mise à l'échelle"
 
@@ -995,9 +959,6 @@ msgstr "Échelle de fenêtre"
 
 msgid "Windowed"
 msgstr "Fenêtre"
-
-msgid "Without display-rate smoothing: frames shown between the game's own, at up to 60 a second."
-msgstr "Sans fluidité selon l'écran : images intercalées entre celles du jeu, jusqu'à 60 par seconde."
 
 msgid "Working..."
 msgstr "Traitement..."

@@ -25,11 +25,14 @@ struct Entry
     bool developer;
 };
 
-/* In the game's own order; the developer pair sits last, above Exit Game. */
+/* In the game's own order; the developer pair sits last, above Exit Game.
+ * The game's Frame Rate entry (csr 5, the 50/60 Hz select) is left out: the
+ * port starts in 60 Hz, and Options' Framerate row is the setting players
+ * look for. */
 constexpr Entry kEntries[] = {
     {0, "New Game", false},       {1, "Load Game", false},
     {2, "Album", false},          {3, "Gallery", false},
-    {4, "Options", false},        {5, "Frame Rate", false},
+    {4, "Options", false},
     {7, "Chapter Select", true},  {6, "Debug Menu", true},
     {kEntryExit, "Exit Game", false},
 };
