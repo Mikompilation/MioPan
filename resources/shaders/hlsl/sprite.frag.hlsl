@@ -71,7 +71,10 @@ float4 main(PSInput input) : SV_Target0
         col.rgb = lerp(col.rgb, negative_color, strength);
     }
 
-    if (col.a <= 0.0)
+    // Nothing to show, so nothing to occlude either -- unless the draw is a 2D
+    // primitive the GS let write depth whatever its alpha, where the depth is
+    // all it is there for.  See uClipZ.
+    if (col.a <= 0.0 && uClipZ.z == 0.0)
     {
         discard;
     }

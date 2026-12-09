@@ -399,6 +399,12 @@ struct DrawCommand
      * engine's GEQUAL default; 2D primitives carry the GS register, which is
      * what makes the depth-buffer-as-stencil passes work. */
     GsDepthCompare depth_compare = GS_DEPTH_GEQUAL;
+    /* A 2D primitive the GS wrote depth for whatever its alpha: ZMSK clear, and
+     * a TEST a fragment of alpha 0 gets past.  sprite.frag drops those, which
+     * loses the depth with them, so it is told to keep this draw's (uClipZ.z).
+     * n_equip_tray.c's accumulator dial depends on it -- the two quads that
+     * mask it are drawn at alpha 0, for nothing but their depth. */
+    bool lays_depth = false;
     /* Force the wrapping sampler on a 2D (depth-less) draw.  The GS picks its
      * address mode from the CLAMP register, not from the depth test, so a
      * screen-space primitive can still want REPEAT -- the sky dome in
@@ -623,7 +629,9 @@ struct SpriteUniformBlock
     float alphaSharpen[4];
 
     /* x = 1 when the draw's clip z is already reversed (DrawCommand::
-     * clip_z_reversed).  Mirrors `uClipZ`; appended for the same reason. */
+     * clip_z_reversed), y = 1 when mvp carries its vertices to this present's
+     * camera, z = 1 when its transparent fragments still write depth
+     * (lays_depth).  Mirrors `uClipZ`; appended for the same reason. */
     float clipZ[4];
 
     /* The cast shadow's receiver culling: projector plane (s_matIP's z row),
@@ -1789,6 +1797,9 @@ bool g_gs_depth_write = true;
  * SCE_GS_SET_TEST(1, 1, 0, 0, 0, 0, 1, 1) into every primitive they build --
  * so a draw that says nothing behaves as it did before any of this existed. */
 GsDepthCompare g_gs_ztst = GS_DEPTH_ALWAYS;
+/* Whether a fragment of alpha 0 gets as far as the depth write under the live
+ * TEST register -- see DrawCommand::lays_depth. */
+bool g_gs_alpha0_writes_depth;
 unsigned int g_gs_2d_z = 0xffffffu;
 /*
  * Armed by MioPan_RendererSetGs2dDepth() and consumed by the very next quad,
@@ -10126,6 +10137,7 @@ bool DrawCommandsAreMergeCompatible(const DrawCommand &previous,
         previous.texture_height != next.texture_height ||
         previous.depth_test != next.depth_test ||
         previous.depth_compare != next.depth_compare ||
+        previous.lays_depth != next.lays_depth ||
         previous.repeat_uv != next.repeat_uv ||
         previous.vertex_fog != next.vertex_fog ||
         previous.min_linear != next.min_linear ||
@@ -10323,7 +10335,8 @@ void QueueQuad(SDL_GPUTexture *texture, int texture_width, int texture_height,
                bool depth_test = false,
                GsDepthCompare depth_compare = GS_DEPTH_GEQUAL,
                bool clip_z_reversed = false,
-               bool vertex_fog = false)
+               bool vertex_fog = false,
+               bool lays_depth = false)
 {
     static const int indices[6] = {0, 1, 2, 2, 1, 3};
 
@@ -10342,6 +10355,7 @@ void QueueQuad(SDL_GPUTexture *texture, int texture_width, int texture_height,
     command.vertex_count = 6;
     command.depth_test = depth_test;
     command.depth_compare = depth_compare;
+    command.lays_depth = lays_depth;
     command.repeat_uv = repeat_uv;
     command.vertex_fog = vertex_fog;
     command.min_linear = min_linear;
@@ -12559,7 +12573,7 @@ void DrawQueuedSprites(SDL_GPURenderPass *pass, SDL_GPUCommandBuffer *cmd,
             std::memcpy(g_uniforms.mvp, follow, sizeof(g_uniforms.mvp));
         }
         g_uniforms.clipZ[1] = follows ? 1.0f : 0.0f;
-        g_uniforms.clipZ[2] = 0.0f;
+        g_uniforms.clipZ[2] = draw.lays_depth ? 1.0f : 0.0f;
         g_uniforms.clipZ[3] = 0.0f;
 
         /* Per draw rather than per frame: the aperture rides the camera's own
@@ -19500,11 +19514,12 @@ struct Gs2dDepth
     float ndc_z;
     bool test;
     GsDepthCompare compare;
+    bool lays; /* DrawCommand::lays_depth */
 };
 
 static Gs2dDepth ConsumeGs2dDepth()
 {
-    Gs2dDepth out{0.0f, false, GS_DEPTH_GEQUAL};
+    Gs2dDepth out{0.0f, false, GS_DEPTH_GEQUAL, false};
 
     if (!g_gs_2d_depth_armed)
     {
@@ -19520,6 +19535,7 @@ static Gs2dDepth ConsumeGs2dDepth()
     out.ndc_z = Gs2dZToNdc(g_gs_2d_z);
     out.test = true;
     out.compare = g_gs_ztst;
+    out.lays = g_gs_depth_write && g_gs_alpha0_writes_depth;
     return out;
 }
 
@@ -19714,7 +19730,8 @@ static void DrawTexturedQuadImpl(const sceGsTex0 *tex0,
                                  bool depth_test,
                                  uint64_t clamp,
                                  GsDepthCompare depth_compare,
-                                 bool clip_z_reversed = false)
+                                 bool clip_z_reversed = false,
+                                 bool lays_depth = false)
 {
     SpriteVertex vertices[4];
 
@@ -19829,7 +19846,8 @@ static void DrawTexturedQuadImpl(const sceGsTex0 *tex0,
                               Ps2AlphaToFloat(a), ndc_z);
             QueueQuad(slot.texture, (int)slot.tex_w, (int)slot.tex_h,
                       vertices, true, false, true, true, DRAW_SOURCE_GENERIC,
-                      depth_test, depth_compare, clip_z_reversed);
+                      depth_test, depth_compare, clip_z_reversed, false,
+                      lays_depth);
             g_scene_capture_count++;
             return;
         }
@@ -19882,7 +19900,7 @@ static void DrawTexturedQuadImpl(const sceGsTex0 *tex0,
 
     QueueQuad(texture, tex_width, tex_height, vertices,
               true, repeat_uv, min_linear, mag_linear, DRAW_SOURCE_GENERIC,
-              depth_test, depth_compare, clip_z_reversed);
+              depth_test, depth_compare, clip_z_reversed, false, lays_depth);
 }
 
 void MioPan_RendererDrawTexturedQuad(const sceGsTex0 *tex0,
@@ -19900,7 +19918,8 @@ void MioPan_RendererDrawTexturedQuad(const sceGsTex0 *tex0,
     const Gs2dDepth depth = ConsumeGs2dDepth();
 
     DrawTexturedQuadImpl(tex0, tex1, xy, uv, r, g, b, a, depth.ndc_z,
-                         depth.test, kClampBothAxes, depth.compare);
+                         depth.test, kClampBothAxes, depth.compare, false,
+                         depth.lays);
 }
 
 /* DispSprD2()'s path: the sprite's own CLAMP register decides the wrap. */
@@ -19917,7 +19936,7 @@ void MioPan_RendererDrawTexturedQuadClamp(const sceGsTex0 *tex0,
     const Gs2dDepth depth = ConsumeGs2dDepth();
 
     DrawTexturedQuadImpl(tex0, tex1, xy, uv, r, g, b, a, depth.ndc_z,
-                         depth.test, clamp, depth.compare);
+                         depth.test, clamp, depth.compare, false, depth.lays);
 }
 
 /*
@@ -20156,17 +20175,20 @@ void MioPan_RendererDrawSolidQuad(const float *xy, const unsigned char *rgba)
         }
 
         QueueQuad(g_white_texture, 1, 1, vertices, true, false, true, true,
-                  DRAW_SOURCE_GENERIC, depth.test, depth.compare);
+                  DRAW_SOURCE_GENERIC, depth.test, depth.compare, false, false,
+                  depth.lays);
         if (needs_remainder)
         {
             QueueQuad(g_white_texture, 1, 1, remainder, true, false, true, true,
-                      DRAW_SOURCE_GENERIC, depth.test, depth.compare);
+                      DRAW_SOURCE_GENERIC, depth.test, depth.compare, false,
+                      false, depth.lays);
         }
         return;
     }
 
     QueueQuad(g_white_texture, 1, 1, vertices, true, false, true, true,
-              DRAW_SOURCE_GENERIC, depth.test, depth.compare);
+              DRAW_SOURCE_GENERIC, depth.test, depth.compare, false, false,
+              depth.lays);
 }
 
 /* ------------------------------------------------------------------------
@@ -21495,6 +21517,12 @@ void MioPan_RendererSetGsTestRegister(unsigned long long test)
      * outside that sample, not as a live path.
      */
     const float ref = (float)aref / kPs2AlphaScale;
+
+    /* Asked of the register itself, ahead of the folding below: that decides
+     * what the shader discards, where this is what hardware wrote depth for.
+     * ZB_ONLY writes it for a fragment that fails as well. */
+    g_gs_alpha0_writes_depth =
+        ate == 0 || afail == 2 || GsAlphaTestPasses(0.0f, ref, atst);
 
     /*
      * Refuse any configuration that would throw away a fully opaque fragment.
