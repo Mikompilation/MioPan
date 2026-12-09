@@ -1585,6 +1585,21 @@ void DrawAudioMenu()
         MioPan_VoiceSetOutputVolume(percent / 100.0f);
     }
 
+    static const char *const kMixing[MIOPAN_MIXING_COUNT] = {
+        "Original", "5.1 surround", "7.1 surround"};
+    int mixing = MioPan_VoiceGetMixing();
+    ImGui::SetNextItemWidth(Px(180.0f));
+    if (ImGui::Combo("Mixing", &mixing, kMixing, MIOPAN_MIXING_COUNT))
+    {
+        MioPan_VoiceSetMixing(mixing);
+    }
+    if (ImGui::IsItemHovered())
+    {
+        ImGui::SetTooltip(
+            "Original is the game's own stereo mix, exactly as it was.\n"
+            "Surround places the same sounds on 5.1 or 7.1 speakers.");
+    }
+
     bool mute = MioPan_RendererGetMuteInBackground() != 0;
     if (ImGui::MenuItem("Mute when in the background", nullptr, &mute))
     {
@@ -1690,7 +1705,7 @@ void PersistSettingsIfChanged()
      * breaks that rather than letting the compare read indeterminate bytes. */
     static_assert(sizeof(MioPan_ConfigRenderer) == 42 * sizeof(int),
                   "MioPan_ConfigRenderer gained padding; compare by field");
-    static_assert(sizeof(MioPan_ConfigAudio) == 3 * sizeof(int),
+    static_assert(sizeof(MioPan_ConfigAudio) == 4 * sizeof(int),
                   "MioPan_ConfigAudio gained padding; compare by field");
     static_assert(sizeof(MioPan_ConfigUi) == 1 * sizeof(int),
                   "MioPan_ConfigUi gained padding; compare by field");

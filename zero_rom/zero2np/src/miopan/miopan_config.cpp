@@ -140,6 +140,9 @@ MioPan_Config miopan_config = {
         /* On: nobody imports the Japanese voices to keep the English ones,
          * and until they are imported it does nothing. */
         /* .japanese_voices   = */ 1,
+        /* The original: what every build before this setting played, and
+         * the right choice for any stereo device or headphones. */
+        /* .mixing            = */ MIOPAN_MIXING_ORIGINAL,
     },
     /* .ui = */ {
         /* .scale             = */ 0.0f,
@@ -469,6 +472,16 @@ const EnumName kVsyncModes[] = {
     {"vsync", MIOPAN_VSYNC_ON},
     {"fifo", MIOPAN_VSYNC_ON},
     {"immediate", MIOPAN_VSYNC_OFF},
+    {nullptr, 0},
+};
+
+const EnumName kMixingModes[] = {
+    {"original", MIOPAN_MIXING_ORIGINAL},
+    {"5.1", MIOPAN_MIXING_SURROUND_51},
+    {"7.1", MIOPAN_MIXING_SURROUND_71},
+    /* Accepted on read, never written: what someone would type by hand. */
+    {"stereo", MIOPAN_MIXING_ORIGINAL},
+    {"surround", MIOPAN_MIXING_SURROUND_51},
     {nullptr, 0},
 };
 
@@ -1854,6 +1867,7 @@ static void ConfigLoadOnce(void)
     ReadInt("audio", "mute_in_background",
             &miopan_config.audio.mute_in_background);
     ReadInt("audio", "japanese_voices", &miopan_config.audio.japanese_voices);
+    ReadEnum("audio", "mixing", kMixingModes, &miopan_config.audio.mixing);
     ReadFloat("ui", "scale", &miopan_config.ui.scale);
     ReadEnum("render", "mode", kRenderModes, &r->render_mode);
     ReadFloat("render", "scale", &r->render_scale);
@@ -2061,6 +2075,12 @@ int MioPan_ConfigSave(void)
         ";   them.  0 English, 1 Japanese.  Nothing changes until they are\n"
         ";   imported.\n"
         "japanese_voices = %d\n"
+        "; How the mix reaches the speakers: original | 5.1 | 7.1.  original\n"
+        ";   is the game's own stereo mix, exactly as it always was.  5.1 and\n"
+        ";   7.1 place the same sounds on surround speakers: 3D sounds where\n"
+        ";   they are around the camera, centred ones in the centre speaker,\n"
+        ";   and the room's reverb behind you as well as in front.\n"
+        "mixing = %s\n"
         "\n"
         "[ui]\n"
         "; Size of the F1 overlay.  0 follows the display's own scale setting,\n"
@@ -2275,6 +2295,7 @@ int MioPan_ConfigSave(void)
         (double)miopan_config.audio.volume,
         miopan_config.audio.mute_in_background,
         miopan_config.audio.japanese_voices,
+        EnumToName(kMixingModes, miopan_config.audio.mixing),
         (double)miopan_config.ui.scale,
         EnumToName(kRenderModes, r->render_mode),
         (double)r->render_scale,
@@ -2538,6 +2559,9 @@ void MioPan_ConfigApply(void)
     /* The voice engine may or may not be up yet -- the IOP boots on its own
      * schedule -- and holds the value for its stream either way. */
     MioPan_VoiceSetOutputVolume(volume);
+    /* Likewise: before the IOP boots, the device opens in this mode; after,
+     * the mixer takes it up between two passes. */
+    MioPan_VoiceSetMixing(miopan_config.audio.mixing);
     MioPanUi::SetScaleOverride(ui_scale);
     MioPan_RendererSetWindowMode(r->window_mode);
 }
@@ -2588,6 +2612,9 @@ void MioPan_ConfigCapture(void)
     miopan_config.audio.mute_in_background =
         MioPan_RendererGetMuteInBackground();
     miopan_config.audio.japanese_voices = MioPan_UndubGetEnabled();
+    /* The choice, not what the device took: a surround mode the device
+     * refused must not rewrite the player's choice into the file. */
+    miopan_config.audio.mixing = MioPan_VoiceGetMixing();
     miopan_config.ui.scale = MioPanUi::GetScaleOverride();
 
     /* The windowed size, which the renderer latches while the window is not

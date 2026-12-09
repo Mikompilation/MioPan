@@ -252,6 +252,10 @@ SND_STREAM_ERR SndStreamPlay(int wrk_id, int effect, int loop2, int vol, int in_
                      wrk->s3dhndl, &wrk->p.vol[i], &wrk->p.pitch,
                      wrk->play_spd);                                         /* 305 */
 
+        /* PORT: where it is, for the surround mix, before REQ_STREAM_PLAY. */
+        MioPan_Snd3DSetVoiceDirection(wrk->s3dhndl, wrk->p.attr[i].core,
+                                      wrk->p.voice[i]);
+
         wrk->p.attr[i].loop   = loop & loop2;                                /* 320 */
         wrk->p.attr[i].effect = wrk->info[i].attr.effect & effect;           /* 323 */
         wrk->p.adsr1[i]       = wrk->info[i].adsr1;                          /* 326 */
@@ -420,6 +424,10 @@ static void SndStreamFadeSub(int wi)
         SndCalcValue(wrk->vol, wrk->info[ch].pan, wrk->info[ch].vol,
                      wrk->pitch, wrk->info[ch].pitch, wrk->info[ch].attr.type,
                      wrk->s3dhndl, &volset, &pitch, wrk->play_spd);          /* 501 */
+
+        /* PORT: the direction moves with the volume (surround mix). */
+        MioPan_Snd3DSetVoiceDirection(wrk->s3dhndl, wrk->p.attr[ch].core,
+                                      wrk->p.voice[ch]);
 
         if (volset.l != wrk->p.vol[ch].l || volset.r != wrk->p.vol[ch].r)    /* 503 */
         {
