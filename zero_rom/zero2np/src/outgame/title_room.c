@@ -51,6 +51,21 @@
 // with nobody in it would have for the length of the draw and puts the old
 // values back, so nothing outside this file ever sees the difference.
 //
+// THE SAVE IS NOT THE ROOM'S.  In a game, a room keeps what has happened to its
+// objects -- shown or hidden, solid, photographed, opened -- in MapSaveList,
+// the table the memory card stores (MapSave.c), and MapObjProc() copies every
+// registered object's record back into it each frame.  The room on the title
+// was registered from that table too, but here the table is the game's, not
+// the room's: the load screen opens with IngameWrkInit(), which resets it to a
+// new game, the room comes back up from those values, and the card load fills
+// the table in while the room is still there.  For as long as "Load complete"
+// stayed up, the room copied its new-game states back over its own entries,
+// and the game started with that room as a new game has it -- in the Library
+// (room 46) Mayu's writing and the cell door gone and the Shadow and Light
+// lock still in place -- and a save made afterwards kept it that way.  So
+// TitleRoomDraw() puts the table back the way MhCtlMain() found it.  The room
+// still draws and moves from its own records; only the save is left alone.
+//
 // THE MUSIC is the ROM's own title stream id: init_Title_Mode() and five child
 // phases start BGM000 and store its id with SetTitleStreamID(), and every
 // keep-alive asks StreamAutoIsPlaying(GetTitleStreamID()).  A chosen track is
@@ -78,6 +93,7 @@
 #include "../ingame/map/MapFog.h"               // MapFogProc
 #include "../ingame/map/MapLoad.h"              // MapLoadInit / Main / DeleteRoomAll / ...
 #include "../ingame/map/MapObj.h"               // MapObjItemOff / On
+#include "../ingame/map/MapSave.h"              // MapSaveCallback / MAPSAVE_HEAD / MAPSAVE_MAX
 #include "../ingame/map/MhCtl.h"                // MhCtlMain
 #include "../ingame/map/RegDat.h"               // RegDatGetHead / MB_OUT_HEAD
 #include "../main/gphase.h"                     // GPhaseIsActive / GID_*
@@ -943,12 +959,18 @@ static void TitleRoomEnterScene(int scene)
 // ──────────────────────────────────────────────────────────────────────
 // Drawing.
 
+/* The game's object states as MhCtlMain() found them this frame (see THE SAVE
+ * IS NOT THE ROOM'S).  Static: the table is 0x2a10 bytes. */
+static MAPSAVE_HEAD title_room_saved_objects[MAPSAVE_MAX];
+
 static void TitleRoomDraw(void)
 {
     const OBJ_DRAW_FLG draw_flg = obj_draw_ctrl;
     const G3DLIGHTTYPE fl_type = plyr_wrk.fl.Type;
     const G3DLIGHTTYPE fl2_type = plyr_wrk.fl2.Type;
     const u_char area_no = plyr_wrk.cmn_wrk.pr_info.area_no;
+    MC_SAVE_DATA saved_objects;
+    int keep_saved_objects;
 
     /* A room with nobody in it: no characters, no shadows cast from them, no
      * flashlight (MapLightSetPlayerReal() turns both lamps off on these two
@@ -967,7 +989,23 @@ static void TitleRoomDraw(void)
     plyr_wrk.fl2.Type = G3DLIGHTTYPE_FORCE_DWORD;
     plyr_wrk.cmn_wrk.pr_info.area_no = (u_char)title_room.room;
 
+    /* MapSaveCallback() is how the memory card finds the table, so this keeps
+     * exactly what a save would write. */
+    MapSaveCallback(&saved_objects);
+    keep_saved_objects = saved_objects.addr != (u_char *)0 && saved_objects.size > 0 &&
+                         saved_objects.size <= (int)sizeof(title_room_saved_objects);
+    if (keep_saved_objects)
+    {
+        memcpy(title_room_saved_objects, saved_objects.addr, (size_t)saved_objects.size);
+    }
+
     MhCtlMain(title_room.room);
+
+    if (keep_saved_objects)
+    {
+        memcpy(saved_objects.addr, title_room_saved_objects, (size_t)saved_objects.size);
+    }
+
     TitleRoomCameraMain();
     SetIngameListnerInfo();
 
