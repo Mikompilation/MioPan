@@ -1,14 +1,12 @@
 #!/usr/bin/env bash
 # Print the next release as "key=value" lines for $GITHUB_OUTPUT.
 #
-#   next-version.sh [--bump patch|minor|major] [--version X.Y.Z[-label]] [--if-changed]
+#   next-version.sh [--bump patch|minor|major] [--version X.Y.Z[-label]]
 #
 # The last release is the highest vMAJOR.MINOR.PATCH tag in the repository; without one the
 # count starts from 0.0.0. --bump raises one part of it (patch by default). --version skips
 # the count and releases exactly that number instead: X.Y.Z (X.Y means X.Y.0), or
-# X.Y.Z-label such as 1.0.0-rc.1 for a pre-release, which the count then ignores. With
-# --if-changed the answer is release=false when nothing that ships differs from the last
-# release, so a docs or CI push does not use up a number.
+# X.Y.Z-label such as 1.0.0-rc.1 for a pre-release, which the count then ignores.
 #
 # Prints release, version, tag, previous (the release the notes start from; empty for the
 # first one), prerelease, and latest (whether GitHub should show it as the latest release).
@@ -16,13 +14,12 @@
 set -euo pipefail
 source "$(dirname "$0")/release-common.sh"
 
-usage="Usage: next-version.sh [--bump patch|minor|major] [--version X.Y.Z[-label]] [--if-changed]"
-bump=patch forced='' only_if_changed=false
+usage="Usage: next-version.sh [--bump patch|minor|major] [--version X.Y.Z[-label]]"
+bump=patch forced=''
 while [ $# -gt 0 ]; do
     case $1 in
         --bump) bump=${2:?$usage}; shift 2 ;;
         --version) forced=${2:?$usage}; shift 2 ;;
-        --if-changed) only_if_changed=true; shift ;;
         *) echo "$usage" >&2; exit 2 ;;
     esac
 done
@@ -74,13 +71,8 @@ elif [ -n "$last" ] && [ "$(printf '%s\n' "$last" "$tag" | sort -V | tail -n1)" 
     echo "::warning::$tag is below the last release $last, so $last stays the latest." >&2
 fi
 
-release=true
-if [ "$only_if_changed" = true ] && [ -n "$last" ] &&
-    git diff --quiet "$last" HEAD -- "${shipped[@]}"; then
-    release=false
-fi
-
-echo "release=$release"
+# Releases are manual only, so every run releases.
+echo "release=true"
 echo "version=$version"
 echo "tag=$tag"
 echo "previous=$previous"

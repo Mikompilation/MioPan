@@ -188,25 +188,23 @@ docker run --rm -v "$PWD":/src -w /src -u "$(id -u):$(id -g)" \
 `resources/shaders` instead of building SDL_shadercross inside the container.
 
 # Releases
-Builds are published as numbered releases (`vMAJOR.MINOR.PATCH`). Every push to
-`main` that changes what ships (`zero_rom/`, `resources/`, `extern/`, `cmake/`,
-`CMakeLists.txt`) becomes the next patch release:
-`.github/workflows/Release.yml` takes the highest `vX.Y.Z` tag, adds one, builds
-both platforms and publishes the zips under the new tag. Docs and tooling pushes
-release nothing, and a failed build leaves its number unused. The old `nightly`
-pre-release is no longer updated.
+Builds are published as numbered releases (`vMAJOR.MINOR.PATCH`), and only when
+someone starts one: pushing to `main` releases nothing. To release, run the
+workflow by hand (**Actions → Release → Run workflow**). By default
+`.github/workflows/Release.yml` takes the highest `vX.Y.Z` tag, adds one to the
+patch number, builds both platforms and publishes the zips under the new tag. A
+failed build leaves its number unused. The old `nightly` pre-release is no
+longer updated.
 
-Run the workflow by hand (**Actions → Release → Run workflow**) to:
+The run has two options:
 
-- raise the minor or major number instead (**bump**);
-- release exactly the version you type (**version**, e.g. `1.0.0`), whatever the
+- **bump** raises the minor or major number instead;
+- **version** releases exactly the version you type (e.g. `1.0.0`), whatever the
   count says. A version with a label (`1.0.0-rc.1`) is published as a
   pre-release, and the count carries on from the last plain `vX.Y.Z`.
 
-A manual run releases `main` only. Releases run one at a time, and GitHub keeps
-only one run waiting: a push to `main` while a release is building replaces a
-manual run that is still waiting, so start that one again once it shows as
-cancelled.
+A run releases `main` only. Releases run one at a time, and GitHub keeps only one
+run waiting: starting another while one is waiting replaces it.
 
 Each release lists the **Additions** and **Fixes** since the one before, one
 line per commit. A commit is sorted by its subject: one that starts with *Fix*,
