@@ -91,7 +91,7 @@ SINGLE_LINK_LIST TourouBaseList;                                /* data 2fbc10 *
  * global, which is why globals.txt lists nothing there.  functions.txt's
  * function-local static list has both halves:
  *
- *     0x2fbb70  static float passcnt[10]        SubPartsDeform1 (still stubbed)
+ *     0x2fbb70  static float passcnt[10]        SubPartsDeform1
  *     0x2fbba0  static float SePosition[3][4]   EffectWaterFlowRegist
  *
  * Each is declared inside its owning function below.  An earlier pass here
@@ -1358,9 +1358,9 @@ static u_char SubPartsDeform1(EFFECT_CONT *ec, u_char num, int page, int sbj,
     return ret_num;                                             /* 1090 */
 }                                                               /* 1091 */
 
-/* 1103..1427 -- the eight pass-1 displacement kernels.  Six of the eight are
- * reconstructed below; PartsDeformCalcWaveRot and ...RotZ (528 bytes each) are
- * still stubs.
+/* 1103..1427 -- the eight pass-1 displacement kernels, all reconstructed below.
+ * PartsDeformCalcWaveRot and ...RotZ (528 bytes each) carry a note of their
+ * own; what follows describes the other six.
  *
  * They all have the same skeleton: walk the vnumw x vnumh deform grid as one
  * flat run of vertices, recover each vertex's grid position from the index, and
