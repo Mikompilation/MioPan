@@ -399,6 +399,12 @@ struct DrawCommand
      * engine's GEQUAL default; 2D primitives carry the GS register, which is
      * what makes the depth-buffer-as-stencil passes work. */
     GsDepthCompare depth_compare = GS_DEPTH_GEQUAL;
+    /* A 2D primitive the GS wrote depth for whatever its alpha: ZMSK clear, and
+     * a TEST a fragment of alpha 0 gets past.  sprite.frag drops those, which
+     * loses the depth with them, so it is told to keep this draw's (uClipZ.z).
+     * n_equip_tray.c's accumulator dial depends on it -- the two quads that
+     * mask it are drawn at alpha 0, for nothing but their depth. */
+    bool lays_depth = false;
     /* Force the wrapping sampler on a 2D (depth-less) draw.  The GS picks its
      * address mode from the CLAMP register, not from the depth test, so a
      * screen-space primitive can still want REPEAT -- the sky dome in
@@ -623,7 +629,9 @@ struct SpriteUniformBlock
     float alphaSharpen[4];
 
     /* x = 1 when the draw's clip z is already reversed (DrawCommand::
-     * clip_z_reversed).  Mirrors `uClipZ`; appended for the same reason. */
+     * clip_z_reversed), y = 1 when mvp carries its vertices to this present's
+     * camera, z = 1 when its transparent fragments still write depth
+     * (lays_depth).  Mirrors `uClipZ`; appended for the same reason. */
     float clipZ[4];
 
     /* The cast shadow's receiver culling: projector plane (s_matIP's z row),
@@ -1420,6 +1428,9 @@ struct GeometrySnapshotDraw
 {
     GeometryDrawKey key;
     float model[16];
+    /* GeometryDrawIsEligible() of the draw, kept because the pairing reads
+     * last frame's snapshot after its draws are gone. */
+    bool eligible = false;
 };
 
 /* The previous logical frame, and the one being presented.  Swapped at the end
@@ -1789,6 +1800,9 @@ bool g_gs_depth_write = true;
  * SCE_GS_SET_TEST(1, 1, 0, 0, 0, 0, 1, 1) into every primitive they build --
  * so a draw that says nothing behaves as it did before any of this existed. */
 GsDepthCompare g_gs_ztst = GS_DEPTH_ALWAYS;
+/* Whether a fragment of alpha 0 gets as far as the depth write under the live
+ * TEST register -- see DrawCommand::lays_depth. */
+bool g_gs_alpha0_writes_depth;
 unsigned int g_gs_2d_z = 0xffffffu;
 /*
  * Armed by MioPan_RendererSetGs2dDepth() and consumed by the very next quad,
@@ -3888,7 +3902,21 @@ void ShutdownMeshCache()
 {
     /* Registered after SDL_Init, so this runs while the device is still
      * alive.  Emptying the maps here also makes their static destructors inert
-     * if SDL installs an earlier atexit cleanup of its own. */
+     * if SDL installs an earlier atexit cleanup of its own.
+     *
+     * Nothing here may touch the game thread's thread_local per-frame state
+     * that has a destructor -- g_draws and the other per-frame vectors.  This
+     * runs from atexit, and std::exit() destroys the calling thread's
+     * thread_local objects before it calls atexit functions.  MSVC does
+     * exactly that.  libstdc++ on MinGW queues that teardown with atexit()
+     * itself, when the first thread_local with a destructor is built: in
+     * EnsureRenderer(), just after this was registered, so it runs first there
+     * too.  Clearing g_draws here destroyed its DrawCommands a second time.
+     * MSVC's vector nulls its pointers when destroyed, which hid it;
+     * libstdc++'s keeps them, and every MinGW build crashed on quit in
+     * ~shared_ptr<ResidentMesh>.  The draws drop their references in their
+     * own destructors, in whichever order a runtime runs them: ~ResidentMesh
+     * needs only g_device, which nothing destroys. */
     if (g_device != nullptr)
     {
         SDL_WaitForGPUIdle(g_device);
@@ -3901,9 +3929,7 @@ void ShutdownMeshCache()
         }
     }
     g_inflight_mesh_submissions.clear();
-    g_draws.clear();
-    /* After the draws, which hold references of their own: this drops the
-     * last ones while the device is still alive. */
+    /* The registry's references.  Queued draws hold their own; see above. */
     g_resident_meshes.clear();
     g_pending_texture_uploads.clear();
     g_mesh_cache.clear();
@@ -3936,9 +3962,6 @@ void ShutdownMeshCache()
         }
         *stream = StreamTransfer{};
     }
-    g_animated_mesh_vertices_stream.clear();
-    g_vertex_light_states.clear();
-    g_fragment_light_states.clear();
     ReleaseDepthProbeResources();
     ReleaseRayTracingResources();
     ReleaseCachedShaders();
@@ -8827,7 +8850,8 @@ const GeometrySnapshotDraw &SnapshotOf(const std::vector<GeometrySnapshotDraw> &
  *
  * A streamed draw pairs in order: each takes the first draw of the same shape
  * at or after the last streamed pairing, looking no further than
- * kGeometryPairWindow ahead.  One with no partner in reach is new and pairs
+ * kGeometryPairWindow ahead -- counted in last frame's streamed 3D draws, the
+ * only ones it could pair with.  One with no partner in reach is new and pairs
  * with nothing, and the next resumes where the last pairing left off; draws of
  * last frame that were stepped over are gone.  Order is what keeps like-shaped
  * parts apart -- the two legs of one model are drawn in the same order every
@@ -8877,11 +8901,17 @@ void PairGeometryDraws()
 {
     const std::vector<GeometrySnapshotDraw> &prev = g_geo_prev_draws;
     const std::vector<GeometrySnapshotDraw> &curr = g_geo_curr_draws;
-    /* Last frame's draws of each kind, by index.  Scratch kept across ticks,
-     * so pairing allocates nothing once warm.  The streamed pass walks its
-     * own list: the window is counted in streamed draws, or a room's hundred
-     * resident units ahead of the characters would put them out of reach. */
+    /* Each frame's draws of each kind, by index.  Scratch kept across ticks,
+     * so pairing allocates nothing once warm.  The streamed pass walks lists
+     * of its own, and only of draws it could pair: the window is counted in
+     * those, or whatever else is queued ahead of the characters would put
+     * them out of reach -- a room's hundred resident units, or the 2D the
+     * frame draws first, which outdoors is mostly the sky.  On chapter 1's
+     * overlook ~186 draws that could never pair stood before Mio's first,
+     * three windows' worth, so none of her 54 parts ever paired and she
+     * moved at the tick rate under a camera moving at the display's. */
     thread_local std::vector<uint32_t> streamed;
+    thread_local std::vector<uint32_t> curr_streamed;
     thread_local std::vector<uint32_t> resident;
     thread_local std::vector<char> taken;
     try
@@ -8889,11 +8919,25 @@ void PairGeometryDraws()
         g_geo_pairs.assign(curr.size(), -1);
         taken.assign(prev.size(), 0);
         streamed.clear();
+        curr_streamed.clear();
         resident.clear();
         for (size_t k = 0; k < prev.size(); k++)
         {
-            (prev[k].key.mesh != nullptr ? resident : streamed)
-                .push_back((uint32_t)k);
+            if (prev[k].key.mesh != nullptr)
+            {
+                resident.push_back((uint32_t)k);
+            }
+            else if (prev[k].eligible)
+            {
+                streamed.push_back((uint32_t)k);
+            }
+        }
+        for (size_t i = 0; i < curr.size(); i++)
+        {
+            if (curr[i].key.mesh == nullptr && GeometryDrawIsEligible(g_draws[i]))
+            {
+                curr_streamed.push_back((uint32_t)i);
+            }
         }
     }
     catch (const std::bad_alloc &)
@@ -8903,12 +8947,9 @@ void PairGeometryDraws()
     }
 
     size_t next = 0;
-    for (size_t i = 0; i < curr.size() && next < streamed.size(); i++)
+    for (size_t j = 0; j < curr_streamed.size() && next < streamed.size(); j++)
     {
-        if (!GeometryDrawIsEligible(g_draws[i]) || curr[i].key.mesh != nullptr)
-        {
-            continue;
-        }
+        const size_t i = curr_streamed[j];
         const size_t end =
             std::min(streamed.size(), next + kGeometryPairWindow);
         size_t found = end;
@@ -8928,12 +8969,12 @@ void PairGeometryDraws()
         /* A run of like-shaped draws back to back (the two legs) pairs in
          * order only while it is as long as last frame's.  When one member
          * came or went there is no telling which, so the whole run goes
-         * unblended this tick rather than shifted by one. */
+         * unblended this tick rather than shifted by one.  Both runs are
+         * counted in the lists above, so a draw neither side could pair
+         * cannot split one run and not the other. */
         size_t curr_run = 1;
-        while (i + curr_run < curr.size() &&
-               curr[i + curr_run].key.mesh == nullptr &&
-               GeometryDrawIsEligible(g_draws[i + curr_run]) &&
-               curr[i + curr_run].key.SameShape(curr[i].key))
+        while (j + curr_run < curr_streamed.size() &&
+               curr[curr_streamed[j + curr_run]].key.SameShape(curr[i].key))
         {
             curr_run++;
         }
@@ -8945,7 +8986,7 @@ void PairGeometryDraws()
         }
         if (curr_run != prev_run)
         {
-            i += curr_run - 1;
+            j += curr_run - 1;
             next = found + prev_run;
             continue;
         }
@@ -9047,6 +9088,7 @@ void CaptureGeometrySnapshot(int extra)
         snapshot.key.texture = draw.texture;
         snapshot.key.mesh = draw.resident_mesh ? draw.resident.get() : nullptr;
         snapshot.key.flags = GeometryDrawFlags(draw);
+        snapshot.eligible = GeometryDrawIsEligible(draw);
         std::memcpy(snapshot.model, draw.model, sizeof(snapshot.model));
     }
     for (size_t vertex = 0; vertex < g_vertices.size(); vertex++)
@@ -10117,6 +10159,7 @@ bool DrawCommandsAreMergeCompatible(const DrawCommand &previous,
         previous.texture_height != next.texture_height ||
         previous.depth_test != next.depth_test ||
         previous.depth_compare != next.depth_compare ||
+        previous.lays_depth != next.lays_depth ||
         previous.repeat_uv != next.repeat_uv ||
         previous.vertex_fog != next.vertex_fog ||
         previous.min_linear != next.min_linear ||
@@ -10314,7 +10357,8 @@ void QueueQuad(SDL_GPUTexture *texture, int texture_width, int texture_height,
                bool depth_test = false,
                GsDepthCompare depth_compare = GS_DEPTH_GEQUAL,
                bool clip_z_reversed = false,
-               bool vertex_fog = false)
+               bool vertex_fog = false,
+               bool lays_depth = false)
 {
     static const int indices[6] = {0, 1, 2, 2, 1, 3};
 
@@ -10333,6 +10377,7 @@ void QueueQuad(SDL_GPUTexture *texture, int texture_width, int texture_height,
     command.vertex_count = 6;
     command.depth_test = depth_test;
     command.depth_compare = depth_compare;
+    command.lays_depth = lays_depth;
     command.repeat_uv = repeat_uv;
     command.vertex_fog = vertex_fog;
     command.min_linear = min_linear;
@@ -12550,7 +12595,7 @@ void DrawQueuedSprites(SDL_GPURenderPass *pass, SDL_GPUCommandBuffer *cmd,
             std::memcpy(g_uniforms.mvp, follow, sizeof(g_uniforms.mvp));
         }
         g_uniforms.clipZ[1] = follows ? 1.0f : 0.0f;
-        g_uniforms.clipZ[2] = 0.0f;
+        g_uniforms.clipZ[2] = draw.lays_depth ? 1.0f : 0.0f;
         g_uniforms.clipZ[3] = 0.0f;
 
         /* Per draw rather than per frame: the aperture rides the camera's own
@@ -19491,11 +19536,12 @@ struct Gs2dDepth
     float ndc_z;
     bool test;
     GsDepthCompare compare;
+    bool lays; /* DrawCommand::lays_depth */
 };
 
 static Gs2dDepth ConsumeGs2dDepth()
 {
-    Gs2dDepth out{0.0f, false, GS_DEPTH_GEQUAL};
+    Gs2dDepth out{0.0f, false, GS_DEPTH_GEQUAL, false};
 
     if (!g_gs_2d_depth_armed)
     {
@@ -19511,6 +19557,7 @@ static Gs2dDepth ConsumeGs2dDepth()
     out.ndc_z = Gs2dZToNdc(g_gs_2d_z);
     out.test = true;
     out.compare = g_gs_ztst;
+    out.lays = g_gs_depth_write && g_gs_alpha0_writes_depth;
     return out;
 }
 
@@ -19705,7 +19752,8 @@ static void DrawTexturedQuadImpl(const sceGsTex0 *tex0,
                                  bool depth_test,
                                  uint64_t clamp,
                                  GsDepthCompare depth_compare,
-                                 bool clip_z_reversed = false)
+                                 bool clip_z_reversed = false,
+                                 bool lays_depth = false)
 {
     SpriteVertex vertices[4];
 
@@ -19820,7 +19868,8 @@ static void DrawTexturedQuadImpl(const sceGsTex0 *tex0,
                               Ps2AlphaToFloat(a), ndc_z);
             QueueQuad(slot.texture, (int)slot.tex_w, (int)slot.tex_h,
                       vertices, true, false, true, true, DRAW_SOURCE_GENERIC,
-                      depth_test, depth_compare, clip_z_reversed);
+                      depth_test, depth_compare, clip_z_reversed, false,
+                      lays_depth);
             g_scene_capture_count++;
             return;
         }
@@ -19873,7 +19922,7 @@ static void DrawTexturedQuadImpl(const sceGsTex0 *tex0,
 
     QueueQuad(texture, tex_width, tex_height, vertices,
               true, repeat_uv, min_linear, mag_linear, DRAW_SOURCE_GENERIC,
-              depth_test, depth_compare, clip_z_reversed);
+              depth_test, depth_compare, clip_z_reversed, false, lays_depth);
 }
 
 void MioPan_RendererDrawTexturedQuad(const sceGsTex0 *tex0,
@@ -19891,7 +19940,8 @@ void MioPan_RendererDrawTexturedQuad(const sceGsTex0 *tex0,
     const Gs2dDepth depth = ConsumeGs2dDepth();
 
     DrawTexturedQuadImpl(tex0, tex1, xy, uv, r, g, b, a, depth.ndc_z,
-                         depth.test, kClampBothAxes, depth.compare);
+                         depth.test, kClampBothAxes, depth.compare, false,
+                         depth.lays);
 }
 
 /* DispSprD2()'s path: the sprite's own CLAMP register decides the wrap. */
@@ -19908,7 +19958,7 @@ void MioPan_RendererDrawTexturedQuadClamp(const sceGsTex0 *tex0,
     const Gs2dDepth depth = ConsumeGs2dDepth();
 
     DrawTexturedQuadImpl(tex0, tex1, xy, uv, r, g, b, a, depth.ndc_z,
-                         depth.test, clamp, depth.compare);
+                         depth.test, clamp, depth.compare, false, depth.lays);
 }
 
 /*
@@ -20147,17 +20197,20 @@ void MioPan_RendererDrawSolidQuad(const float *xy, const unsigned char *rgba)
         }
 
         QueueQuad(g_white_texture, 1, 1, vertices, true, false, true, true,
-                  DRAW_SOURCE_GENERIC, depth.test, depth.compare);
+                  DRAW_SOURCE_GENERIC, depth.test, depth.compare, false, false,
+                  depth.lays);
         if (needs_remainder)
         {
             QueueQuad(g_white_texture, 1, 1, remainder, true, false, true, true,
-                      DRAW_SOURCE_GENERIC, depth.test, depth.compare);
+                      DRAW_SOURCE_GENERIC, depth.test, depth.compare, false,
+                      false, depth.lays);
         }
         return;
     }
 
     QueueQuad(g_white_texture, 1, 1, vertices, true, false, true, true,
-              DRAW_SOURCE_GENERIC, depth.test, depth.compare);
+              DRAW_SOURCE_GENERIC, depth.test, depth.compare, false, false,
+              depth.lays);
 }
 
 /* ------------------------------------------------------------------------
@@ -21486,6 +21539,12 @@ void MioPan_RendererSetGsTestRegister(unsigned long long test)
      * outside that sample, not as a live path.
      */
     const float ref = (float)aref / kPs2AlphaScale;
+
+    /* Asked of the register itself, ahead of the folding below: that decides
+     * what the shader discards, where this is what hardware wrote depth for.
+     * ZB_ONLY writes it for a fragment that fails as well. */
+    g_gs_alpha0_writes_depth =
+        ate == 0 || afail == 2 || GsAlphaTestPasses(0.0f, ref, atst);
 
     /*
      * Refuse any configuration that would throw away a fully opaque fragment.

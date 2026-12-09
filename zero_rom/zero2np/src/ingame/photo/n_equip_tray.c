@@ -38,10 +38,10 @@
  * and 0x48 additive.
  *
  * The accumulator dial is the one place that leaves that pattern.  Two black
- * quads are drawn *with* depth writes and a pass-everything TEST, laying a
- * depth wedge over the dial; the rotating needle is then drawn against it with
- * ATST GREATER (so its transparent texels are skipped) and ZTST GEQUAL, which
- * is what clips the needle to the filled part of the arc. */
+ * quads are drawn at alpha 0 *with* depth writes and a pass-everything TEST,
+ * laying a depth wedge over the dial; the rotating arc is then drawn against it
+ * with ATST GREATER (so its transparent texels are skipped) and ZTST GEQUAL,
+ * which is what keeps it to the quarter right of noon. */
 #define EQT_ZBUF_NO_WRITE   0x000000010a000118ULL
 #define EQT_ZBUF_WRITE      0x000000000a000118ULL
 #define EQT_ALPHA_BLEND     0x44
@@ -81,6 +81,9 @@
 /* The icon column's pitch, and the dial's sweep. */
 #define EQT_SLOT_PITCH      45.0f
 #define EQT_DIAL_SWEEP      90.0f
+
+/* PORT: how far above the ROM's the dial's mask starts; see AccumulaterDraw(). */
+#define EQT_MASK_HEADROOM   3
 
 /* --------------------------------------------------------------------------
  *  Static tables
@@ -957,8 +960,10 @@ void CNEquipTrayWrk::AccumulaterDraw(int fndr_mx, int fndr_my, int master_alp)
         }                                                               /* 917 */
     }
 
-    /* The dial.  Two black quads laid one dial-width apart write the depth
-     * wedge; the needle behind them is then clipped to it. */
+    /* The dial.  Its arc is a whole quarter ring, turned back by however much
+     * of it is empty, and two black quads laid one dial-width apart keep the
+     * rest from showing: the one left of noon is nearer than the arc and hides
+     * it, the one right of noon is further and lets it through. */
     SQAR_DAT sq =                                                       /* 923 */
     {
         n_finder_dat[FD_ACCUM_DIAL].w,
@@ -969,6 +974,14 @@ void CNEquipTrayWrk::AccumulaterDraw(int fndr_mx, int fndr_my, int master_alp)
         0, 0, 0, 0
     };
     DISP_SQAR dq;
+
+    /* PORT: start the mask a little above the dial.  The arc's soft outer edge
+     * runs to a radius of 38.3 and the mask stops at 37, so a turned arc shows
+     * over the top of it.  On the PS2 that fell on one row, a few pixels at a
+     * third of the arc's brightness; at the window's resolution it is a bright
+     * line running left from noon. */
+    sq.y -= EQT_MASK_HEADROOM;
+    sq.h += EQT_MASK_HEADROOM;
 
     CopySqrDToSqr(&dq, &sq);                                            /* 930 */
     dq.zbuf = EQT_ZBUF_WRITE;                                           /* 931 */

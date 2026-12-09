@@ -973,7 +973,8 @@ void MioPan_RendererDrawTexturedTriangles2D(const sceGsTex0 *tex0,
  * into the depth buffer and a later full-screen pass with ZTST GEQUAL is
  * masked to everything outside it.  photo_make.c's picture, n_equip_tray.c's
  * accumulator dial and effect_scr.c's stacked screen copies are all built that
- * way, and none of them worked while 2D draws carried no depth at all.
+ * way, and none of them worked while 2D draws carried no depth at all.  The
+ * stamping quad need not be visible: the dial's are drawn at alpha 0.
  *
  * Set by g2d_draw.c's three primitive builders right before the draw, next to
  * the SetDrawEnv() that supplies the matching TEST and ZBUF. */

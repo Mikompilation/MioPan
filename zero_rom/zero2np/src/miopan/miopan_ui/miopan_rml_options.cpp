@@ -919,6 +919,26 @@ Page GraphicsPage()
     return page;
 }
 
+/* The device's channel count is read live: it changes when Windows (or the
+ * player) moves the output to another device. */
+std::string MixingHelp()
+{
+    std::string text =
+        "Original is the game's own stereo mix, exactly as it always was. "
+        "Surround puts 3D sounds where they are around you, centred sounds in "
+        "the centre speaker and the room's echo behind you too.";
+
+    const int channels = MioPan_VoiceGetDeviceChannels();
+    if (channels > 0)
+    {
+        text += " Your audio output has " + std::to_string(channels) +
+                (channels >= 6 ? " channels."
+                               : " channels, so surround would be folded back "
+                                 "into them.");
+    }
+    return text;
+}
+
 Page AudioPage()
 {
     Page page{"audio", "Audio", {}};
@@ -931,6 +951,10 @@ Page AudioPage()
         0.0f, 1.0f, 0.05f, [] { return MioPan_VoiceGetOutputVolume(); },
         [](float volume) { MioPan_VoiceSetOutputVolume(volume); },
         Percent(100.0f)));
+    rows.push_back(Choice(
+        "Mixing", MixingHelp, {"Original", "5.1 surround", "7.1 surround"},
+        [] { return MioPan_VoiceGetMixing(); },
+        [](int mode) { MioPan_VoiceSetMixing(mode); }));
 
     rows.push_back(Heading("In the background"));
     rows.push_back(Toggle(

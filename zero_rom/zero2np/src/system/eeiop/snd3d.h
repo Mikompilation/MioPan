@@ -82,4 +82,10 @@ void   Snd3DGetVal(void *hndl, VOLSET *volset, short *pitch);
 /* Signed length of `velocity` projected onto the unit vector `unit_dir`. */
 float  GetLenDirection(float *velocity, float *unit_dir);
 
+/* PORT: hand the surround mix (sdk/iop_voice.h) the direction this module's
+ * stereo pan for `hndl` was made from, for one voice; or clear it, for a voice
+ * with no 3D handle, or while the game is set to mono.  The voice owners call
+ * it wherever they call SndCalcValue() with a voice in hand. */
+void   MioPan_Snd3DSetVoiceDirection(void *hndl, int core, int voice_no);
+
 #endif /* _SYSTEM_EEIOP_SND3D_H */

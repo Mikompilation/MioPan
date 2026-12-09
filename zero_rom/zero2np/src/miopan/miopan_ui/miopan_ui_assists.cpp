@@ -493,7 +493,8 @@ void DrawDeveloperItems()
         MioPan_ConfigSetDebugMenuEnabled(select_opens ? 1 : 0);
     }
     Tooltip("The prototype's own shortcut, off by default because SELECT\n"
-            "is Tab and the gamepad's Back button. Saved to miopan.ini\n"
+            "is Tab and the gamepad's Back button. Off, SELECT in play\n"
+            "opens the map, as in the released game. Saved to miopan.ini\n"
             "as [developer] debug_menu.");
 
     if (ImGui::MenuItem("Open the debug menu now", nullptr, false,

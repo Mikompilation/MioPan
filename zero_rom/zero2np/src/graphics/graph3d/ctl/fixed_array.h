@@ -135,7 +135,22 @@ public:
 };
 
 /* Non-owning fixed-array view used by a few original translation units for
- * static tables emitted separately in .data/.sdata. */
+ * static tables emitted separately in .data/.sdata.
+ *
+ * PORT: both constructors are constexpr, so a namespace-scope view over a
+ * static table is constant-initialized -- its pointer is in place before any
+ * code runs -- where the ROM built each one in its object's .ctors entry.
+ * Some objects copy a view's pointer out in their own static constructor:
+ * kaza_pzl.o and kaza2_pzl.o fill kaza(2)_panel_color[] from
+ * puzzle_kaza_dat.o's rings.  The ROM got away with that because of its link
+ * order, with puzzle_kaza_dat.o after both, and because GCC 2.96 runs .ctors
+ * back to front.  The port links in source-glob order, kaza/kaza_pzl,
+ * kaza/puzzle_kaza_dat, kaza2/kaza2_pzl.  MinGW's CRT runs constructors last
+ * to first, so kaza2_pzl.o copied null pointers and board 2 crashed on its
+ * first turn.  MSVC's CRT and the Linux and macOS loaders run them first to
+ * last, so board 1 did.  Constant initialization takes the order out of it.  The
+ * mem-initializers are what C++17 needs for a constexpr constructor; an
+ * assignment in the body is only allowed from C++20. */
 template <class T, size_t _Nm>
 struct fixed_array_base<T, _Nm, T *>
 {
@@ -152,15 +167,15 @@ protected:
     T *m_aData;
 
 protected:
-    fixed_array_base()
+    constexpr fixed_array_base()
+        : m_aData(0)
     {
-        m_aData = 0;
     }
 
 public:
-    fixed_array_base(T *data)
+    constexpr fixed_array_base(T *data)
+        : m_aData(data)
     {
-        m_aData = data;
     }
 
     reference operator[](size_t n)
@@ -207,12 +222,13 @@ template <class T, size_t _Nm>
 struct reference_fixed_array : public fixed_array_base<T, _Nm, T *>
 {
 public:
-    reference_fixed_array()
+    /* constexpr for the reason given on fixed_array_base<T, _Nm, T *>. */
+    constexpr reference_fixed_array()
         : fixed_array_base<T, _Nm, T *>()
     {
     }
 
-    reference_fixed_array(T *data)
+    constexpr reference_fixed_array(T *data)
         : fixed_array_base<T, _Nm, T *>(data)
     {
     }

@@ -121,6 +121,9 @@ typedef struct MioPan_ConfigAudio
     /* The cast's language, once Options > Special has imported the Japanese
      * voices (io/miopan_undub.h).  Nothing changes until they are there. */
     int   japanese_voices;       /* 0 English, 1 Japanese                    */
+    /* The game's own stereo mix, or the same voices placed on 5.1 / 7.1
+     * speakers (sdk/iop_voice.h).  The original is always one of the choices. */
+    int   mixing;                /* MIOPAN_MIXING_*                          */
 } MioPan_ConfigAudio;
 
 /* The F1 overlay. */
@@ -157,7 +160,7 @@ typedef struct MioPan_ConfigPaths
  */
 typedef struct MioPan_ConfigDeveloper
 {
-    int debug_menu;      /* 0 off, 1 SELECT opens the ROM's debug menu */
+    int debug_menu;      /* 0 SELECT opens the map (retail), 1 the ROM's debug menu */
 } MioPan_ConfigDeveloper;
 
 /*

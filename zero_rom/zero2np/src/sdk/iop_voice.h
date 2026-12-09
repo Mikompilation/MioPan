@@ -4,9 +4,9 @@
  *  The synthesiser half of the SPU2 model.  iop_libsd.cpp owns the registers
  *  and the SPU RAM (8 MB here, the PS2's 2 MB under MIOPAN_PS2_MEMORY=1 --
  *  MioPan_SpuRamSize()); this owns the 48 voices that actually read that
- *  RAM, decode its ADPCM, run the ADSR envelope, mix them into one stereo
- *  stream and put it on an audio device.  iop_reverb.cpp is the wet half of
- *  that mix.
+ *  RAM, decode its ADPCM, run the ADSR envelope, mix them into one stream --
+ *  the original stereo, or 5.1 / 7.1, see "mixing" below -- and put it on an
+ *  audio device.  iop_reverb.cpp is the wet half of that mix.
  *
  *  The split follows the hardware: everything here is driven *from* register
  *  writes (iop_libsd.cpp calls in on key-on, key-off and parameter changes)
@@ -131,6 +131,60 @@ void  MioPan_VoiceSetOutputMuted(int muted);
 
 /* Stop and restart the audio device, for the renderer's background pause. */
 void  MioPan_VoiceSetOutputPaused(int paused);
+
+/* ---- mixing: the original stereo, or surround -------------------------
+ *
+ * ORIGINAL is the SPU2's own mix, sample for sample what it has always been,
+ * on a stereo stream opened exactly as before.  It is always available, and
+ * nothing below touches it.
+ *
+ * The surround modes mix the same 48 voices onto a 5.1 or 7.1 speaker ring
+ * instead of summing them into two channels.  That works because the SPU2 never
+ * mixed stereo tracks: every sound is a mono voice with its own VOLL/VOLR, so
+ * each one can be placed again.
+ *
+ *   - A voice the game positioned in 3D (system/eeiop/snd_3d.c) is placed where
+ *     it is around the camera, from the direction MioPan_VoiceSetDirection()
+ *     hands in.  The ROM's stereo pan only tells the two ears apart; front and
+ *     back differ by about 1 dB in it.
+ *   - Every other voice is placed on the front stage, FL - FC - FR, where its
+ *     VOLL/VOLR put it between the two speakers.  A centred voice is anchored
+ *     in the centre speaker, with half its power there and half still on
+ *     FL/FR as the original pair has it, so the centre never runs hotter than
+ *     an original channel did.  A hard-left voice is all in FL.
+ *   - Movie audio stays on FL/FR.  The reverb return is shared with the side
+ *     and back speakers through short delays, so the room surrounds you.
+ *   - LFE stays silent: nothing in the game was made for it.
+ *
+ * Loudness still comes from the registers the ROM writes, so every fade, pause
+ * and distance falloff behaves as before; only where a voice is heard changes.
+ * A switch takes effect between two mixing passes.  The device is reopened for
+ * the new channel count only where that can change what it plays: WASAPI, for
+ * one, always runs the system's mix format, and there only the stream changes. */
+#define MIOPAN_MIXING_ORIGINAL      0
+#define MIOPAN_MIXING_SURROUND_51   1
+#define MIOPAN_MIXING_SURROUND_71   2
+#define MIOPAN_MIXING_COUNT         3
+
+/* May be called before MioPan_VoiceInit(); the device opens in this mode. */
+void  MioPan_VoiceSetMixing(int mode);
+int   MioPan_VoiceGetMixing(void);
+
+/* Channels on the device that is playing, or on the default device if none is
+ * open yet; 0 if neither can be asked.  A stereo device folds surround back
+ * down to two channels, so the options screen says so. */
+int   MioPan_VoiceGetDeviceChannels(void);
+
+/* Where a positioned voice is, for the surround modes.  `right` and `front` are
+ * the horizontal parts of the unit vector from the listener to the sound, in the
+ * listener's own frame, so (0, 1) is straight ahead and (1, 0) is to the right;
+ * both near zero, a sound straight above or below, spreads it round the ring.
+ * Cleared for a voice that is not positioned.
+ *
+ * Lock-free, because the EE calls it every frame from the game thread and must
+ * never wait for a mixing pass. */
+void  MioPan_VoiceSetDirection(int core, int voice, float right, float front);
+void  MioPan_VoiceClearDirection(int core, int voice);
 
 #ifdef __cplusplus
 }

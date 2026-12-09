@@ -41,6 +41,14 @@
  *  threads, the mixer walks the same voices, and the ROM polls NAX from a
  *  third -- so the lock is not optional.  The mixer takes the reverb's lock
  *  under it, and never the other way round.
+ *
+ *  Surround (MioPan_VoiceSetMixing) is a second way of summing the same voices,
+ *  kept beside the original rather than in place of it.  MixBlock() hands the
+ *  block to MixBlockSurround() when a surround mode is on, and the original
+ *  path did not change for it: the same arithmetic, the same stream format and
+ *  the same device request.  The decode, the envelopes, the reverb input and
+ *  every register the ROM reads back are shared; only the last step, from
+ *  voices to output channels, differs.  iop_voice.h says what goes where.
  * ======================================================================== */
 
 #include "iop_voice.h"
@@ -50,11 +58,13 @@
 
 #include <SDL3/SDL_audio.h>
 #include <SDL3/SDL_init.h>
+#include <SDL3/SDL_log.h>
 #include <SDL3/SDL_mutex.h>
 #include <SDL3/SDL_thread.h>
 #include <SDL3/SDL_timer.h>
 
 #include <atomic>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -75,12 +85,13 @@ typedef int32_t s32;
  * pairs must not straddle a block boundary. */
 #define MIX_BLOCK_FRAMES        256
 
-/* Keep about this much stereo PCM on the device -- the same ~42 ms the
- * per-voice queues used to hold, so the lead between a voice's play position
- * and what is audible has not changed. */
+/* Keep about this much PCM on the device -- the same ~42 ms the per-voice
+ * queues used to hold, so the lead between a voice's play position and what is
+ * audible has not changed.  Counted in frames, because a frame is 4 bytes of
+ * stereo but 24 or 32 of surround: a byte target would cut the lead to a sixth
+ * or less there. */
 #define MIX_TARGET_BLOCKS       8
-#define MIX_TARGET_BYTES        (MIX_TARGET_BLOCKS * MIX_BLOCK_FRAMES * 2 * \
-                                 (int)sizeof(s16))
+#define MIX_TARGET_FRAMES       (MIX_TARGET_BLOCKS * MIX_BLOCK_FRAMES)
 
 /* And no more than this in one pass, so a stall is made up in a couple of
  * passes rather than one enormous one.  42 ms, which is what a single voice
@@ -100,6 +111,21 @@ typedef int32_t s32;
 
 /* Pitch is 12.12: 0x1000 is one source sample per output sample. */
 #define PITCH_ONE               0x1000
+
+/* Output channels in the surround modes, in SDL3's own order (SDL_audio.h):
+ * 5.1 is FL FR FC LFE BL BR, and 7.1 adds SL SR. */
+enum
+{
+    SPK_FL = 0,
+    SPK_FR,
+    SPK_FC,
+    SPK_LFE,
+    SPK_BL,
+    SPK_BR,
+    SPK_SL,
+    SPK_SR,
+    SPK_MAX
+};
 
 typedef enum
 {
@@ -143,10 +169,19 @@ typedef struct
      * reusing the slots later cannot inherit it. */
     int      pair;
     int      pair_armed;
+
+    /* Surround only: the speaker gains the last block ended on, so the next
+     * block ramps from them instead of stepping -- a 3D sound moving round the
+     * ring would click at every block otherwise.  Not valid until the first
+     * block after a key-on, which starts on its own gains. */
+    float    spk_gain[SPK_MAX];
+    int      spk_gain_valid;
 } IopVoice;
 
 static IopVoice        voices[IOP_VOICE_NUM];
-static SDL_AudioDeviceID audio_dev;
+/* Atomic because a mixing change reopens the device on the mixer thread while
+ * other threads ask what it is; changed only under device_mutex, below. */
+static std::atomic<SDL_AudioDeviceID> audio_dev{0};
 static SDL_AudioStream *out_stream;
 /* Created at static-init time and never replaced, for the reason the reverb
  * lock is (iop_reverb.cpp): created lazily in MioPan_VoiceInit(), a lock taken
@@ -165,6 +200,48 @@ static u_short         master_volr[IOP_VOICE_CORES];
  * voice lock. */
 static std::atomic<float> output_volume{1.0f};
 static std::atomic<int>   output_muted{0};
+
+/* The background pause, remembered so a device reopened for a new mixing mode
+ * comes up paused if the old one was. */
+static std::atomic<int>   output_paused{0};
+
+/* The mixer thread is up.  Key-ons are refused without it, since a voice with
+ * nothing to advance it would never end.  A device is not required: between a
+ * mixing change closing one and opening the next, or if none opens at all, the
+ * mixer keeps the voices going by itself -- see RunWithoutDevice(). */
+static std::atomic<int>   mixer_running{0};
+
+/* Mixing (iop_voice.h).  The request is the player's choice and may arrive on
+ * any thread; the mixer thread acts on it between passes.  `mixing_active` is
+ * what the stream carries now and `out_frame_bytes` its frame size: both are
+ * written only by the mixer thread with the voice lock held, so anyone holding
+ * the lock sees them agree with the stream.  `mixing_tried` is the request the
+ * mixer last acted on, so a mode the device refused is not retried every pass. */
+static std::atomic<int>   mixing_request{MIOPAN_MIXING_ORIGINAL};
+static int                mixing_active   = MIOPAN_MIXING_ORIGINAL;
+static int                mixing_tried    = MIOPAN_MIXING_ORIGINAL;
+static int                out_frame_bytes = 2 * (int)sizeof(s16);
+
+/* The audio backend chooses the device's channel count itself, whatever is
+ * asked for -- WASAPI always runs at the system's mix format.  Learned the
+ * first time a device comes back with a different count than was requested,
+ * and from then on a mixing change only changes the stream's format: reopening
+ * cannot change the channel count, and it costs a gap (about 0.7 s on WASAPI).
+ * Mixer thread and MioPan_VoiceInit() only. */
+static int                device_sets_channels = 0;
+
+/* Guards audio_dev while a mixing change closes and reopens it.  Never taken
+ * with the voice lock held: SDL takes the device's own lock in open, close and
+ * pause, and its device thread takes that before the stream's, which the mixer
+ * takes under ours.  The order is this, then the voice lock. */
+static SDL_Mutex *const device_mutex = SDL_CreateMutex();
+
+/* Where each positioned voice is (MioPan_VoiceSetDirection), as one word so the
+ * EE's every-frame write is a single store the mixer can never see half of:
+ * right in the high half and front in the low, both signed Q14.  Zero means
+ * "not positioned"; a real direction that packs to zero is stored as 1, a hair
+ * in front of overhead, which still spreads. */
+static std::atomic<uint32_t> voice_dir[IOP_VOICE_NUM];
 
 /* SD_S_VMIXL / VMIXR / VMIXEL / VMIXER, one bit per voice.
  *
@@ -187,6 +264,16 @@ static s32 acc_wet_r[IOP_VOICE_CORES][MIX_BLOCK_FRAMES];
 static s32 acc_rvb_l[IOP_VOICE_CORES][MIX_BLOCK_FRAMES];
 static s32 acc_rvb_r[IOP_VOICE_CORES][MIX_BLOCK_FRAMES];
 static s16 out_block[MIX_BLOCK_FRAMES * 2];
+
+/* Surround: the voices' share per core and speaker, the interleaved block it
+ * becomes, and the delay lines that turn the reverb return into the side and
+ * back speakers' share of the room. */
+static float acc_spk[IOP_VOICE_CORES][SPK_MAX][MIX_BLOCK_FRAMES];
+static float out_block_f[MIX_BLOCK_FRAMES * SPK_MAX];
+
+#define RVB_DELAY_LEN   2048                /* a power of two, past every tap */
+static float rvb_delay[2][RVB_DELAY_LEN];
+static int   rvb_delay_pos;
 
 static void LockVoices(void)   { if (voice_mutex) SDL_LockMutex(voice_mutex); }
 static void UnlockVoices(void) { if (voice_mutex) SDL_UnlockMutex(voice_mutex); }
@@ -623,6 +710,8 @@ static int VoiceSounding(const IopVoice *v)
 #define AUTODMA_BLOCK       512                     /* per channel, per frame */
 #define AUTODMA_FRAME       (AUTODMA_BLOCK * 2)
 #define AUTODMA_SAMPLES     (AUTODMA_BLOCK / 2)     /* per channel, per frame */
+/* One output frame's worth of the ring: a left and a right sample. */
+#define AUTODMA_FRAME_BYTES (AUTODMA_FRAME / AUTODMA_SAMPLES)
 
 typedef struct
 {
@@ -641,6 +730,20 @@ static AutoDma auto_dma[IOP_VOICE_CORES];
  *  The mixer
  * ------------------------------------------------------------------------ */
 
+/* A voice with nothing to play still walks its addresses for a block, for the
+ * SPU IRQs and for the NAX the ROM polls.  Called with the voice lock held. */
+static void AdvanceSilentVoice(IopVoice *v)
+{
+    MioPan_SdVoiceReachedAddress(VoiceCore(v), v->nax);
+    v->phase += (u_int)v->pitch * MIX_BLOCK_FRAMES;
+    while (v->phase >= ADPCM_BLOCK_SAMPLES * (u_int)PITCH_ONE)
+    {
+        v->phase -= ADPCM_BLOCK_SAMPLES * (u_int)PITCH_ONE;
+        FillAdpcmHeader(v);
+        AdvanceVoiceBlock(v);
+    }
+}
+
 /* Called from the mixer thread with the voice lock held. */
 static void MixVoices(void)
 {
@@ -650,14 +753,7 @@ static void MixVoices(void)
 
         if (!VoiceSounding(v))
         {
-            MioPan_SdVoiceReachedAddress(VoiceCore(v), v->nax);
-            v->phase += (u_int)v->pitch * MIX_BLOCK_FRAMES;
-            while (v->phase >= ADPCM_BLOCK_SAMPLES * (u_int)PITCH_ONE)
-            {
-                v->phase -= ADPCM_BLOCK_SAMPLES * (u_int)PITCH_ONE;
-                FillAdpcmHeader(v);
-                AdvanceVoiceBlock(v);
-            }
+            AdvanceSilentVoice(v);
             continue;
         }
 
@@ -761,6 +857,441 @@ static void MixReverb(void)
     MioPan_ReverbUnlock();
 }
 
+/* --------------------------------------------------------------------------
+ *  Surround
+ *
+ *  The same voices, summed onto a ring of speakers instead of two channels.
+ *  Each voice is placed once a block: a positioned one where the EE says it
+ *  is, any other where its VOLL/VOLR put it on the front stage (PanFrontStage
+ *  keeps half of that on FL/FR as the original pair has it).  Its loudness
+ *  is the power of that VOLL/VOLR pair, so the ROM's fades, pause ramps,
+ *  distance curve and group volumes all still apply.  The ROM's 3D pan keeps
+ *  that power within about 1.2 dB whichever way a sound lies (front 0.8 + 0.8,
+ *  side 1.0 + 0.1, back 0.7 + 0.7, squared), so spreading it again by angle
+ *  keeps the balance between sounds the original mix has.
+ * ------------------------------------------------------------------------ */
+
+static const float kDegToRad = 3.14159265358979f / 180.0f;
+
+/* A speaker ring in ascending azimuth, in degrees clockwise from straight
+ * ahead.  5.1 puts its surrounds at +-110 (ITU-R BS.775); 7.1 its sides at
+ * +-90 and its backs at +-150.  LFE is not on it, and gets nothing. */
+typedef struct
+{
+    int   channels;                 /* of the stream                          */
+    int   count;                    /* speakers on the ring                   */
+    int   spk[7];
+    float az[7];
+} SpeakerRing;
+
+static const SpeakerRing kRing51 =
+{
+    6, 5,
+    {SPK_BL, SPK_FL, SPK_FC, SPK_FR, SPK_BR},
+    {-110.0f, -30.0f, 0.0f, 30.0f, 110.0f}
+};
+
+static const SpeakerRing kRing71 =
+{
+    8, 7,
+    {SPK_BL, SPK_SL, SPK_FL, SPK_FC, SPK_FR, SPK_SR, SPK_BR},
+    {-150.0f, -90.0f, -30.0f, 0.0f, 30.0f, 90.0f, 150.0f}
+};
+
+/* Which master volume each speaker takes: the hardware's MVOLL on the left,
+ * MVOLR on the right, and both on the centre line. */
+enum { SIDE_L, SIDE_R, SIDE_C };
+static const int kSpeakerSide[SPK_MAX] =
+{
+    SIDE_L, SIDE_R, SIDE_C, SIDE_C, SIDE_L, SIDE_R, SIDE_L, SIDE_R
+};
+
+/* The reverb's delays to the side and back speakers, in output frames.  Each
+ * speaker gets its own, so the room behind is not a copy of the room in front
+ * and the two rears are not copies of each other. */
+#define RVB_TAP_SIDE_L  576         /* 12 ms */
+#define RVB_TAP_SIDE_R  816         /* 17 ms */
+#define RVB_TAP_BACK_L  1104        /* 23 ms */
+#define RVB_TAP_BACK_R  1392        /* 29 ms */
+
+static int ClampMixing(int mode)
+{
+    return (mode >= 0 && mode < MIOPAN_MIXING_COUNT) ? mode
+                                                     : MIOPAN_MIXING_ORIGINAL;
+}
+
+static const SpeakerRing *MixingRing(int mode)
+{
+    return mode == MIOPAN_MIXING_SURROUND_71 ? &kRing71 : &kRing51;
+}
+
+static const char *MixingName(int mode)
+{
+    switch (mode)
+    {
+    case MIOPAN_MIXING_SURROUND_51: return "5.1 surround";
+    case MIOPAN_MIXING_SURROUND_71: return "7.1 surround";
+    default:                        return "original stereo";
+    }
+}
+
+/* The stream's format in each mode, which is also what the device is asked
+ * for.  The original is exactly what it always was. */
+static void MixingSpec(int mode, SDL_AudioSpec *spec)
+{
+    SDL_zero(*spec);
+    spec->freq = VOICE_SAMPLE_RATE;
+
+    if (mode == MIOPAN_MIXING_ORIGINAL)
+    {
+        spec->channels = 2;
+        spec->format   = SDL_AUDIO_S16;
+    }
+    else
+    {
+        /* Float, so a centred sound gathered into one speaker -- 3 dB hotter
+         * there than in either of the two it used to share -- is not clipped
+         * by the mix itself. */
+        spec->channels = MixingRing(mode)->channels;
+        spec->format   = SDL_AUDIO_F32;
+    }
+}
+
+/* Constant-power pairwise panning (two-dimensional VBAP): the two speakers
+ * either side of `az` share the sound, and the squares of their gains sum to
+ * one.  The sine form needs every gap under 180 degrees, which both rings
+ * have. */
+static void PanOnRing(const SpeakerRing *ring, float az, float gains[SPK_MAX])
+{
+    for (int s = 0; s < SPK_MAX; s++)
+        gains[s] = 0.0f;
+
+    const float first = ring->az[0];
+
+    while (az < first)
+        az += 360.0f;
+    while (az >= first + 360.0f)
+        az -= 360.0f;
+
+    /* The pair that wraps round behind the listener, last to first, unless an
+     * earlier pair holds the angle. */
+    int i = ring->count - 1;
+    for (int k = 0; k + 1 < ring->count; k++)
+    {
+        if (az < ring->az[k + 1])
+        {
+            i = k;
+            break;
+        }
+    }
+
+    const int   j  = (i + 1) % ring->count;
+    const float a1 = ring->az[i];
+    const float a2 = ring->az[j] + (j == 0 ? 360.0f : 0.0f);
+
+    float g1 = sinf((a2 - az) * kDegToRad);
+    float g2 = sinf((az - a1) * kDegToRad);
+    const float norm = sqrtf(g1 * g1 + g2 * g2);
+
+    if (norm > 0.0f)
+    {
+        g1 /= norm;
+        g2 /= norm;
+    }
+    else
+    {
+        g1 = 1.0f;
+        g2 = 0.0f;
+    }
+
+    gains[ring->spk[i]] = g1;
+    gains[ring->spk[j]] = g2;
+}
+
+/* Where a plain amplitude pan between speakers at +-30 degrees is heard (the
+ * tangent law), so the front stage keeps the image the original mix makes:
+ * equal levels are dead centre, one side alone is that speaker. */
+static float StereoPanAzimuth(float l, float r)
+{
+    const float sum = l + r;
+
+    if (!(sum > 0.0f))
+        return 0.0f;
+
+    return atanf(tanf(30.0f * kDegToRad) * (r - l) / sum) / kDegToRad;
+}
+
+/* A voice the game did not position: half its power placed on FL - FC - FR at
+ * the angle its VOLL/VOLR pair makes, half left on FL/FR exactly as that pair
+ * puts it.  So a centred voice is anchored in the centre speaker without the
+ * centre carrying more than either original channel did -- all of it there
+ * would be 3 dB hotter, and a loud centred cry measured in play went over full
+ * scale that way.  One side alone is still all on that side's speaker. */
+static void PanFrontStage(const SpeakerRing *ring, float l, float r, float amp,
+                          float gains[SPK_MAX])
+{
+    PanOnRing(ring, StereoPanAzimuth(l, r), gains);
+
+    if (!(amp > 0.0f))
+        return;
+
+    const float sl = l / amp;
+    const float sr = r / amp;
+
+    for (int s = 0; s < SPK_MAX; s++)
+    {
+        const float pair = (s == SPK_FL) ? sl : (s == SPK_FR) ? sr : 0.0f;
+        gains[s] = sqrtf(0.5f * gains[s] * gains[s] + 0.5f * pair * pair);
+    }
+}
+
+/* A positioned voice.  The more of its direction is up or down rather than
+ * round about, the less a flat ring can say where it is: below a horizontal
+ * share of 0.45 (about 63 degrees up or down) it blends into an even spread,
+ * and at 0.1 it is spread completely.  The blend is of powers, so the gains'
+ * squares still sum to one. */
+static void PanDirection(const SpeakerRing *ring, float right, float front,
+                         float gains[SPK_MAX])
+{
+    const float h = sqrtf(right * right + front * front);
+    float       w = (h - 0.1f) * (1.0f / 0.35f);
+
+    if (w > 1.0f)
+        w = 1.0f;
+    if (!(w > 0.0f))
+        w = 0.0f;
+
+    if (w > 0.0f)
+    {
+        PanOnRing(ring, atan2f(right, front) / kDegToRad, gains);
+    }
+    else
+    {
+        for (int s = 0; s < SPK_MAX; s++)
+            gains[s] = 0.0f;
+    }
+
+    if (w < 1.0f)
+    {
+        const float even = (1.0f - w) / (float)ring->count;
+
+        for (int k = 0; k < ring->count; k++)
+        {
+            const int s = ring->spk[k];
+            gains[s] = sqrtf(w * gains[s] * gains[s] + even);
+        }
+    }
+}
+
+static int DirectionToQ14(float value)
+{
+    if (!(value == value))                  /* NaN: no direction to give */
+        return 0;
+    if (value > 1.0f)
+        value = 1.0f;
+    if (value < -1.0f)
+        value = -1.0f;
+    return (int)lrintf(value * 16384.0f);
+}
+
+static uint32_t PackDirection(float right, float front)
+{
+    const uint32_t word =
+        ((uint32_t)(uint16_t)(int16_t)DirectionToQ14(right) << 16) |
+        (uint32_t)(uint16_t)(int16_t)DirectionToQ14(front);
+
+    return word != 0 ? word : 1u;
+}
+
+static int UnpackDirection(uint32_t word, float *right, float *front)
+{
+    if (word == 0)
+        return 0;
+
+    *right = (float)(int16_t)(uint16_t)(word >> 16) * (1.0f / 16384.0f);
+    *front = (float)(int16_t)(uint16_t)(word & 0xffffu) * (1.0f / 16384.0f);
+    return 1;
+}
+
+/* MixVoices() for a speaker ring.  The decode, the envelope and the reverb send
+ * are the same code with the same arithmetic; only the dry sum differs.
+ * Called from the mixer thread with the voice lock held. */
+static void MixVoicesSurround(const SpeakerRing *ring)
+{
+    for (int i = 0; i < IOP_VOICE_NUM; i++)
+    {
+        IopVoice *v = &voices[i];
+
+        if (!VoiceSounding(v))
+        {
+            AdvanceSilentVoice(v);
+            continue;
+        }
+
+        const int   c   = VoiceCore(v);
+        const u_int bit = 1u << VoiceNumber(v);
+
+        const s32 vol_l   = DecodeVolume(v->voll);
+        const s32 vol_r   = DecodeVolume(v->volr);
+        const int dry_l   = (mix_dry_l[c] & bit) != 0;
+        const int dry_r   = (mix_dry_r[c] & bit) != 0;
+        const int wet_l   = (mix_wet_l[c] & bit) != 0;
+        const int wet_r   = (mix_wet_r[c] & bit) != 0;
+
+        /* How loud: the power of what the original puts on its two speakers. */
+        const float l   = dry_l ? fabsf((float)vol_l) * (1.0f / 32768.0f) : 0.0f;
+        const float r   = dry_r ? fabsf((float)vol_r) * (1.0f / 32768.0f) : 0.0f;
+        const float amp = sqrtf(l * l + r * r);
+
+        /* And where. */
+        float target[SPK_MAX];
+        float right = 0.0f;
+        float front = 0.0f;
+
+        if (UnpackDirection(voice_dir[i].load(std::memory_order_relaxed),
+                            &right, &front))
+            PanDirection(ring, right, front, target);
+        else
+            PanFrontStage(ring, l, r, amp, target);
+
+        /* Ramp each speaker from where the last block left it.  A voice just
+         * keyed on starts at its own gains, under its envelope's attack. */
+        int   spk[SPK_MAX];
+        float g0[SPK_MAX];
+        float dg[SPK_MAX];
+        int   n = 0;
+
+        for (int ch = 0; ch < ring->channels; ch++)
+        {
+            const float to   = target[ch] * amp;
+            const float from = v->spk_gain_valid ? v->spk_gain[ch] : to;
+
+            v->spk_gain[ch] = to;
+            if (from != 0.0f || to != 0.0f)
+            {
+                spk[n] = ch;
+                g0[n]  = from;
+                dg[n]  = (to - from) * (1.0f / (float)MIX_BLOCK_FRAMES);
+                n++;
+            }
+        }
+        v->spk_gain_valid = 1;
+
+        for (int f = 0; f < MIX_BLOCK_FRAMES; f++)
+        {
+            s32 s;
+
+            if (!VoiceNextOutputSample(v, &s))
+                break;
+
+            const s32 env = GetVoiceAdsrLevel(v);
+
+            if (wet_l || wet_r)
+            {
+                const s32 cl = ApplyVolume(s, ApplyEnvelope(vol_l, env));
+                const s32 cr = ApplyVolume(s, ApplyEnvelope(vol_r, env));
+
+                if (wet_l) acc_wet_l[c][f] += cl;
+                if (wet_r) acc_wet_r[c][f] += cr;
+            }
+
+            const float se = (float)s * (float)env * (1.0f / 32768.0f);
+            const float t  = (float)(f + 1);
+
+            for (int k = 0; k < n; k++)
+                acc_spk[c][spk[k]][f] += se * (g0[k] + dg[k] * t);
+        }
+    }
+}
+
+static float RvbTap(int side, int frames)
+{
+    return rvb_delay[side][(rvb_delay_pos - frames) & (RVB_DELAY_LEN - 1)];
+}
+
+/* MixBlock() for a speaker ring.  The voices are on their speakers already;
+ * movie audio goes to FL/FR, where the auto-DMA's left and right always were;
+ * and the reverb return keeps half its power on FL/FR and sends the rest round
+ * the room through the delay lines.  Each core's master volume applies as the
+ * hardware applies it, to the dry mix and the wet return alike.
+ *
+ * Called from the mixer thread with the voice lock held. */
+static void MixBlockSurround(void)
+{
+    const SpeakerRing *ring = MixingRing(mixing_active);
+    const int          chs  = ring->channels;
+
+    memset(acc_dry_l, 0, sizeof(acc_dry_l));
+    memset(acc_dry_r, 0, sizeof(acc_dry_r));
+    memset(acc_wet_l, 0, sizeof(acc_wet_l));
+    memset(acc_wet_r, 0, sizeof(acc_wet_r));
+    memset(acc_spk, 0, sizeof(acc_spk));
+
+    MixVoicesSurround(ring);
+    MixAutoDma();
+    MixReverb();
+
+    float master[IOP_VOICE_CORES][3];
+    for (int c = 0; c < IOP_VOICE_CORES; c++)
+    {
+        master[c][SIDE_L] = (float)DecodeVolume(master_voll[c]) * (1.0f / 32768.0f);
+        master[c][SIDE_R] = (float)DecodeVolume(master_volr[c]) * (1.0f / 32768.0f);
+        master[c][SIDE_C] = 0.5f * (master[c][SIDE_L] + master[c][SIDE_R]);
+    }
+
+    /* Half the room's power in front, the rest behind: all of it in the rear
+     * pair for 5.1, shared between the sides and the backs for 7.1. */
+    const float rvb_front = 0.70710678f;
+    const float rvb_round = (chs == 8) ? 0.5f : 0.70710678f;
+
+    for (int f = 0; f < MIX_BLOCK_FRAMES; f++)
+    {
+        float out[SPK_MAX] = {0.0f};
+        float rvb_l = 0.0f;
+        float rvb_r = 0.0f;
+
+        for (int c = 0; c < IOP_VOICE_CORES; c++)
+        {
+            for (int ch = 0; ch < chs; ch++)
+                out[ch] += acc_spk[c][ch][f] * master[c][kSpeakerSide[ch]];
+
+            out[SPK_FL] += (float)acc_dry_l[c][f] * master[c][SIDE_L];
+            out[SPK_FR] += (float)acc_dry_r[c][f] * master[c][SIDE_R];
+
+            rvb_l += (float)acc_rvb_l[c][f] * master[c][SIDE_L];
+            rvb_r += (float)acc_rvb_r[c][f] * master[c][SIDE_R];
+        }
+
+        rvb_delay[0][rvb_delay_pos] = rvb_l;
+        rvb_delay[1][rvb_delay_pos] = rvb_r;
+
+        out[SPK_FL] += rvb_front * rvb_l;
+        out[SPK_FR] += rvb_front * rvb_r;
+
+        if (chs == 8)
+        {
+            out[SPK_SL] += rvb_round * RvbTap(0, RVB_TAP_SIDE_L);
+            out[SPK_SR] += rvb_round * RvbTap(1, RVB_TAP_SIDE_R);
+            out[SPK_BL] += rvb_round * RvbTap(0, RVB_TAP_BACK_L);
+            out[SPK_BR] += rvb_round * RvbTap(1, RVB_TAP_BACK_R);
+        }
+        else
+        {
+            out[SPK_BL] += rvb_round * RvbTap(0, RVB_TAP_SIDE_L);
+            out[SPK_BR] += rvb_round * RvbTap(1, RVB_TAP_SIDE_R);
+        }
+
+        rvb_delay_pos = (rvb_delay_pos + 1) & (RVB_DELAY_LEN - 1);
+
+        float *dst = &out_block_f[f * chs];
+        for (int ch = 0; ch < chs; ch++)
+            dst[ch] = out[ch] * (1.0f / 32768.0f);
+    }
+
+    SDL_PutAudioStreamData(out_stream, out_block_f,
+                           MIX_BLOCK_FRAMES * chs * (int)sizeof(float));
+}
+
 /* One 256-frame block: mix, reverberate, and hand it to the device.
  *
  * The master volume is applied per core at the end, where the hardware applies
@@ -769,9 +1300,18 @@ static void MixReverb(void)
  * both cores' output is simply summed. The extra core-1 master gain can affect
  * their balance; modelling that routing is separate from volume decoding.
  *
+ * The surround modes take the block before any of this; what follows is the
+ * original mix, untouched by them.
+ *
  * Called from the mixer thread with the voice lock held. */
 static void MixBlock(void)
 {
+    if (mixing_active != MIOPAN_MIXING_ORIGINAL)
+    {
+        MixBlockSurround();
+        return;
+    }
+
     memset(acc_dry_l, 0, sizeof(acc_dry_l));
     memset(acc_dry_r, 0, sizeof(acc_dry_r));
     memset(acc_wet_l, 0, sizeof(acc_wet_l));
@@ -801,6 +1341,199 @@ static void MixBlock(void)
     SDL_PutAudioStreamData(out_stream, out_block, (int)sizeof(out_block));
 }
 
+/* --------------------------------------------------------------------------
+ *  The device, and changing mixing mode
+ * ------------------------------------------------------------------------ */
+
+/* Point the stream at `mode`'s format and start the mix over in it.  What was
+ * queued in the old format is dropped -- at most ~42 ms -- because keeping it
+ * would leave the queue in two frame sizes at once, which neither the pacing
+ * below nor the movie clock in MioPan_VoiceAutoDmaGetOffset() could count.
+ * Mixer thread; takes the voice lock. */
+static void SetStreamMixing(int mode)
+{
+    SDL_AudioSpec spec;
+    MixingSpec(mode, &spec);
+
+    LockVoices();
+    SDL_ClearAudioStream(out_stream);
+    SDL_SetAudioStreamFormat(out_stream, &spec, NULL);
+    mixing_active   = mode;
+    out_frame_bytes = SDL_AUDIO_FRAMESIZE(spec);
+    for (int i = 0; i < IOP_VOICE_NUM; i++)
+        voices[i].spk_gain_valid = 0;
+    memset(rvb_delay, 0, sizeof(rvb_delay));
+    rvb_delay_pos = 0;
+    UnlockVoices();
+}
+
+/* The channel count `dev` really plays, 0 if it cannot say. */
+static int DeviceChannels(SDL_AudioDeviceID dev)
+{
+    SDL_AudioSpec spec;
+    return (dev != 0 && SDL_GetAudioDeviceFormat(dev, &spec, NULL)) ? spec.channels
+                                                                    : 0;
+}
+
+/* See device_sets_channels. */
+static void NoteDeviceChannels(SDL_AudioDeviceID dev, int requested)
+{
+    const int got = DeviceChannels(dev);
+
+    if (got != 0 && got != requested)
+        device_sets_channels = 1;
+}
+
+/* Open the default device for `mode` and give it the stream, paused if the
+ * game is.  0 if it would not open.  Called holding device_mutex, without the
+ * voice lock. */
+static SDL_AudioDeviceID OpenDeviceFor(int mode)
+{
+    SDL_AudioSpec spec;
+    MixingSpec(mode, &spec);
+
+    const SDL_AudioDeviceID dev =
+        SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec);
+    if (dev == 0)
+        return 0;
+    NoteDeviceChannels(dev, spec.channels);
+
+    if (!SDL_BindAudioStream(dev, out_stream))
+    {
+        SDL_CloseAudioDevice(dev);
+        return 0;
+    }
+
+    if (output_paused.load())
+        SDL_PauseAudioDevice(dev);
+    else
+        SDL_ResumeAudioDevice(dev);
+
+    return dev;
+}
+
+static void LogMixing(SDL_AudioDeviceID dev)
+{
+    SDL_Log("[port] iop_voice: mixing %s, device %u plays %d channels",
+            MixingName(mixing_active), (unsigned)dev, DeviceChannels(dev));
+}
+
+/* Move the output to another mixing mode, between two passes.
+ *
+ * Only the stream changes when the device already plays the new layout's
+ * channel count, or when the backend picks the count itself (see
+ * device_sets_channels): SDL converts the stream to whatever the device runs,
+ * so there is nothing a reopen would change.  Otherwise the old device is
+ * closed before the new one opens -- a second logical device on the same
+ * physical one would inherit its format, and the channel count is the point.
+ * If the new layout will not open, the old one is reopened; if neither will,
+ * RunWithoutDevice() keeps the game going until one does.
+ *
+ * Mixer thread, voice lock not held. */
+static void SwitchMixing(int want)
+{
+    const int was = mixing_active;
+
+    want = ClampMixing(want);
+
+    SDL_LockMutex(device_mutex);
+
+    if (audio_dev != 0)
+    {
+        SDL_AudioSpec spec;
+        MixingSpec(want, &spec);
+
+        const int now = DeviceChannels(audio_dev);
+        if (now != 0 && (device_sets_channels || now == spec.channels))
+        {
+            SetStreamMixing(want);
+            const SDL_AudioDeviceID dev = audio_dev;
+            SDL_UnlockMutex(device_mutex);
+            LogMixing(dev);
+            return;
+        }
+    }
+
+    if (audio_dev != 0)
+    {
+        SDL_CloseAudioDevice(audio_dev);
+        audio_dev = 0;
+    }
+
+    SetStreamMixing(want);
+    SDL_AudioDeviceID dev = OpenDeviceFor(want);
+
+    if (dev == 0 && want != was)
+    {
+        SDL_Log("[port] iop_voice: %s would not open (%s) -- back to %s",
+                MixingName(want), SDL_GetError(), MixingName(was));
+        SetStreamMixing(was);
+        dev = OpenDeviceFor(was);
+    }
+
+    audio_dev = dev;
+    SDL_UnlockMutex(device_mutex);
+
+    if (dev != 0)
+        LogMixing(dev);
+    else
+        SDL_Log("[port] iop_voice: no audio device after a mixing change (%s) "
+                "-- carrying on without one until it comes back",
+                SDL_GetError());
+}
+
+/* No device, after a mixing change could open neither layout.  Try again now
+ * and then, and meanwhile take from the stream what a device would have taken,
+ * by the clock, so the voices still advance and nothing the ROM waits on --
+ * a stop block, a stream refill -- stalls.  The background pause holds it as
+ * it would hold a device.  Mixer thread, voice lock not held. */
+static void RunWithoutDevice(void)
+{
+    static Uint64 last_ns;
+    static Uint64 retry_ns;
+    static Uint8  scratch[4096];
+
+    const Uint64 now = SDL_GetTicksNS();
+
+    if (now >= retry_ns)
+    {
+        retry_ns = now + SDL_NS_PER_SECOND;
+
+        SDL_LockMutex(device_mutex);
+        const SDL_AudioDeviceID dev = OpenDeviceFor(mixing_active);
+        audio_dev = dev;
+        SDL_UnlockMutex(device_mutex);
+
+        if (dev != 0)
+        {
+            LogMixing(dev);
+            last_ns = 0;
+            return;
+        }
+    }
+
+    if (output_paused.load() || last_ns == 0 ||
+        now - last_ns > SDL_NS_PER_SECOND)
+    {
+        last_ns = now;
+        return;
+    }
+
+    const Uint64 frames = (now - last_ns) * VOICE_SAMPLE_RATE / SDL_NS_PER_SECOND;
+    last_ns += frames * SDL_NS_PER_SECOND / VOICE_SAMPLE_RATE;
+
+    int bytes = (int)frames * out_frame_bytes;
+    while (bytes > 0)
+    {
+        const int want = bytes < (int)sizeof(scratch) ? bytes : (int)sizeof(scratch);
+        const int got  = SDL_GetAudioStreamData(out_stream, scratch, want);
+
+        if (got <= 0)
+            break;
+        bytes -= got;
+    }
+}
+
 static int SDLCALL VoiceThreadMain(void *arg)
 {
     (void)arg;
@@ -813,20 +1546,33 @@ static int SDLCALL VoiceThreadMain(void *arg)
 
     while (!voice_quit)
     {
+        /* A new mixing mode is taken up here, between passes, never inside
+         * one. */
+        const int want = mixing_request.load();
+        if (want != mixing_tried)
+        {
+            mixing_tried = want;
+            SwitchMixing(want);
+        }
+
+        if (audio_dev == 0)
+            RunWithoutDevice();
+
         LockVoices();
         {
             /* One query per pass, not one per voice per block: SDL takes the
              * stream's own lock inside this, and that is the lock its mixing
-             * thread needs to pull playable audio. */
-            int queued = SDL_GetAudioStreamQueued(out_stream);
+             * thread needs to pull playable audio.  In frames, so the lead is
+             * the same whatever the stream carries. */
+            int queued = SDL_GetAudioStreamQueued(out_stream) / out_frame_bytes;
 
             const u_int irq_at_entry = MioPan_SdIrqSerial();
 
             for (int b = 0; b < MIX_MAX_BLOCKS_PER_PASS &&
-                            queued < MIX_TARGET_BYTES; b++)
+                            queued < MIX_TARGET_FRAMES; b++)
             {
                 MixBlock();
-                queued += (int)sizeof(out_block);
+                queued += MIX_BLOCK_FRAMES;
 
                 /* An interrupt landed inside that block.  Give the lock back so
                  * the IOP can refill and re-arm before anything advances
@@ -849,12 +1595,14 @@ static int SDLCALL VoiceThreadMain(void *arg)
 
 static void KeyOnUnlocked(IopVoice *v)
 {
-    /* No device means no mixer thread, so a voice keyed on here would sit with
-     * its play position frozen and the ROM would wait on the stop block for
-     * ever.  Refusing to start it leaves MioPan_VoiceIsPlaying() answering no,
-     * which is what makes those waits resolve -- the same outcome the old
-     * per-voice EnsureVoiceStream() failure produced. */
-    if (audio_dev == 0 || out_stream == NULL)
+    /* No mixer thread, so a voice keyed on here would sit with its play
+     * position frozen and the ROM would wait on the stop block for ever.
+     * Refusing to start it leaves MioPan_VoiceIsPlaying() answering no, which
+     * is what makes those waits resolve -- the same outcome the old per-voice
+     * EnsureVoiceStream() failure produced.  This used to test for a device;
+     * the mixer now runs without one for the moment a mixing change has it
+     * closed, and a voice keyed on then must still play. */
+    if (!mixer_running.load() || out_stream == NULL)
     {
         StopVoicePlayback(v);
         return;
@@ -873,6 +1621,7 @@ static void KeyOnUnlocked(IopVoice *v)
     v->adsr_level = 0;
     v->adsr_counter = 0;
     v->adsr_phase = VOICE_ADSR_ATTACK;
+    v->spk_gain_valid = 0;
 
     /* Four source samples are pulled in before the first output sample, to
      * prime the interpolation window. */
@@ -936,19 +1685,33 @@ void MioPan_VoiceInit(void)
         return;
     }
 
+    /* The original mode asks for exactly what it always did: S16 stereo at
+     * 48 kHz.  A surround mode the device refuses falls back to it; the
+     * request stays, so the options screen keeps showing the player's choice,
+     * and is tried again only when it changes. */
+    int mode = ClampMixing(mixing_request.load());
+    mixing_tried = mode;
+
     SDL_AudioSpec spec;
-    SDL_zero(spec);
-    spec.channels = 2;
-    spec.format   = SDL_AUDIO_S16;
-    spec.freq     = VOICE_SAMPLE_RATE;
+    MixingSpec(mode, &spec);
 
     audio_dev = SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec);
+    if (audio_dev == 0 && mode != MIOPAN_MIXING_ORIGINAL)
+    {
+        SDL_Log("[port] iop_voice: %s would not open (%s) -- using %s",
+                MixingName(mode), SDL_GetError(),
+                MixingName(MIOPAN_MIXING_ORIGINAL));
+        mode = MIOPAN_MIXING_ORIGINAL;
+        MixingSpec(mode, &spec);
+        audio_dev = SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec);
+    }
     if (audio_dev == 0)
     {
         printf("iop_voice: SDL_OpenAudioDevice failed: %s -- running silent\n", SDL_GetError());
         voice_ready = 1;
         return;
     }
+    NoteDeviceChannels(audio_dev, spec.channels);
 
     out_stream = SDL_CreateAudioStream(&spec, &spec);
     if (out_stream == NULL || !SDL_BindAudioStream(audio_dev, out_stream))
@@ -969,18 +1732,26 @@ void MioPan_VoiceInit(void)
      * after on others; whichever came first, the stream starts at them. */
     LockVoices();
     ApplyOutputGain();
+    mixing_active   = mode;
+    out_frame_bytes = SDL_AUDIO_FRAMESIZE(spec);
     UnlockVoices();
 
-    SDL_ResumeAudioDevice(audio_dev);
+    if (output_paused.load())
+        SDL_PauseAudioDevice(audio_dev);
+    else
+        SDL_ResumeAudioDevice(audio_dev);
 
     voice_quit   = 0;
     voice_thread = SDL_CreateThread(VoiceThreadMain, "iop_voice", NULL);
     if (voice_thread == NULL)
         printf("iop_voice: SDL_CreateThread failed: %s\n", SDL_GetError());
+    else
+        mixer_running = 1;
 
     voice_ready = 1;
     printf("iop_voice: audio device %u open, %d voices, mixed\n",
            (unsigned)audio_dev, IOP_VOICE_NUM);
+    LogMixing(audio_dev);
 }
 
 void MioPan_VoiceShutdown(void)
@@ -994,6 +1765,7 @@ void MioPan_VoiceShutdown(void)
         SDL_WaitThread(voice_thread, NULL);
         voice_thread = NULL;
     }
+    mixer_running = 0;
 
     LockVoices();
     for (int i = 0; i < IOP_VOICE_NUM; i++)
@@ -1006,11 +1778,13 @@ void MioPan_VoiceShutdown(void)
     }
     UnlockVoices();
 
+    SDL_LockMutex(device_mutex);
     if (audio_dev != 0)
     {
         SDL_CloseAudioDevice(audio_dev);
         audio_dev = 0;
     }
+    SDL_UnlockMutex(device_mutex);
 
     voice_ready = 0;
 }
@@ -1249,12 +2023,16 @@ u_int MioPan_VoiceAutoDmaGetOffset(int core)
         if (ad->size != 0)
         {
             /* What has been heard = what the mixer has consumed, less what is
-             * still queued on the device.  One output frame is four bytes of
-             * the device queue and four bytes of the ring alike, so the queue
-             * depth converts one for one. */
+             * still queued on the device.  The ring holds four bytes a frame;
+             * the queue holds whatever the stream carries -- four bytes of
+             * stereo, but 24 or 32 of surround -- so convert through frames.
+             * Counting queue bytes as ring bytes would put the movie clock
+             * six or eight times too far behind in surround. */
             int queued = (out_stream != NULL)
                        ? SDL_GetAudioStreamQueued(out_stream) : 0;
-            u_int behind = (queued > 0) ? (u_int)queued : 0u;
+            u_int behind = (queued > 0)
+                         ? (u_int)(queued / out_frame_bytes) * AUTODMA_FRAME_BYTES
+                         : 0u;
 
             if (behind > ad->consumed)
                 behind = ad->consumed;
@@ -1307,14 +2085,67 @@ void MioPan_VoiceSetOutputMuted(int muted)
 
 void MioPan_VoiceSetOutputPaused(int paused)
 {
+    output_paused.store(paused != 0);
+
     /* Not under the voice lock: SDL takes the device's own lock here, and the
      * device thread takes it before the stream's, which the mixer takes under
-     * ours.  audio_dev only changes in Init and Shutdown. */
-    if (audio_dev == 0)
+     * ours.  Under device_mutex instead, because a mixing change can reopen
+     * the device; one reopened after this takes the state from output_paused. */
+    SDL_LockMutex(device_mutex);
+    const SDL_AudioDeviceID dev = audio_dev;
+    if (dev != 0)
+    {
+        if (paused)
+            SDL_PauseAudioDevice(dev);
+        else
+            SDL_ResumeAudioDevice(dev);
+    }
+    SDL_UnlockMutex(device_mutex);
+}
+
+void MioPan_VoiceSetMixing(int mode)
+{
+    mixing_request.store(ClampMixing(mode));
+}
+
+int MioPan_VoiceGetMixing(void)
+{
+    return mixing_request.load();
+}
+
+int MioPan_VoiceGetDeviceChannels(void)
+{
+    SDL_AudioSpec spec;
+
+    /* No lock: a device closed under us by a mixing change only makes the
+     * first query fail, and the default device answers instead. */
+    const SDL_AudioDeviceID dev = audio_dev;
+    if (dev != 0 && SDL_GetAudioDeviceFormat(dev, &spec, NULL))
+        return spec.channels;
+
+    if (SDL_WasInit(SDL_INIT_AUDIO) != 0 &&
+        SDL_GetAudioDeviceFormat(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL))
+        return spec.channels;
+
+    return 0;
+}
+
+void MioPan_VoiceSetDirection(int core, int voice, float right, float front)
+{
+    if (core < 0 || core >= IOP_VOICE_CORES ||
+        voice < 0 || voice >= IOP_VOICE_PER_CORE)
         return;
 
-    if (paused)
-        SDL_PauseAudioDevice(audio_dev);
-    else
-        SDL_ResumeAudioDevice(audio_dev);
+    voice_dir[core * IOP_VOICE_PER_CORE + voice].store(
+        PackDirection(right, front), std::memory_order_relaxed);
+}
+
+void MioPan_VoiceClearDirection(int core, int voice)
+{
+    if (core < 0 || core >= IOP_VOICE_CORES ||
+        voice < 0 || voice >= IOP_VOICE_PER_CORE)
+        return;
+
+    voice_dir[core * IOP_VOICE_PER_CORE + voice].store(
+        0, std::memory_order_relaxed);
 }

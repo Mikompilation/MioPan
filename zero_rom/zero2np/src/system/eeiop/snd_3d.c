@@ -22,8 +22,10 @@
 #include <stdio.h>
 
 #include "snd3d.h"
+#include "snd.h"                    /* SndIsMono -- PORT, for the surround mix */
 
 #include "../../common/utility2.h"  /* PRINT_ASSERT */
+#include "../../sdk/iop_voice.h"    /* PORT: MioPan_VoiceSetDirection */
 #include "../../sdk/libvu0.h"
 
 /* --------------------------------------------------------------------------
@@ -49,7 +51,14 @@ static float            dist_unit;                                            /*
 static SND_3D_WRK       snd_3d_wrk[30];                                        /* bss 4c00f0 */
 static SND_3D_LISTENER  snd_3d_listner;                                        /* bss 4c0690 */
 
+/* PORT: per slot, the direction to the emitter in the listener's own frame as
+ * of its last Snd3DCalc() -- [0] towards the right ear, [1] straight ahead,
+ * both parts of a unit vector -- for the surround mix.  Beside snd_3d_wrk[]
+ * rather than in it, so SND_3D_WRK stays the ROM's 0x30 bytes. */
+static float            snd_3d_dir[30][2];
+
 static void Snd3DCalc(SND_3D_WRK *s3d);
+static void Snd3DStoreDirection(SND_3D_WRK *s3d, float *unit);
 
 /* --------------------------------------------------------------------------
  *  Environment
@@ -319,6 +328,9 @@ static void Snd3DCalc(SND_3D_WRK *s3d)
         s3d->pitch = 0x1000;                                                 /* 390 */
     }
 
+    /* PORT: the same direction, kept whole for the surround mix. */
+    Snd3DStoreDirection(s3d, unit);
+
     s3d->status &= ~SND_3D_ST_CALC;                                          /* 394 */
 }                                                                            /* 395 */
 
@@ -349,3 +361,77 @@ void Snd3DMain(void)
         }
     }
 }                                                                            /* 425 */
+
+/* --------------------------------------------------------------------------
+ *  PORT: direction for the surround mix (sdk/iop_voice.h)
+ *
+ *  Snd3DCalc() only needs the sign of (top x dir) . unit to choose an ear, so
+ *  the ROM never normalises anything and never needs the angle.  A speaker
+ *  ring needs the angle, so the frame the stereo pan implies is squared up
+ *  here: forward is `dir`, up is `top` with its share along `dir` taken out
+ *  (the camera pitches; `top` is a fixed world axis), and right is
+ *  forward x up -- which is minus the ROM's rightvec, so a sound the ROM pans
+ *  right is on the right here too, at any pitch.
+ * ------------------------------------------------------------------------ */
+
+static void Snd3DStoreDirection(SND_3D_WRK *s3d, float *unit)
+{
+    float        *out = snd_3d_dir[s3d - snd_3d_wrk];
+    sceVu0FVECTOR fwd;
+    sceVu0FVECTOR up;
+    sceVu0FVECTOR right;
+    float         len;
+    float         x;
+    float         z;
+
+    /* No usable direction -- an emitter on the listener, or a listener with no
+     * forward axis -- reads as overhead, which the mixer spreads evenly. */
+    out[0] = out[1] = 0.f;
+
+    len = sqrtf(sceVu0InnerProduct(snd_3d_listner.dir, snd_3d_listner.dir));
+    if (!(len > 1e-6f))
+        return;
+    sceVu0ScaleVector(fwd, snd_3d_listner.dir, 1.f / len);
+
+    sceVu0ScaleVector(up, fwd, sceVu0InnerProduct(snd_3d_listner.top, fwd));
+    sceVu0SubVector(up, snd_3d_listner.top, up);
+    len = sqrtf(sceVu0InnerProduct(up, up));
+
+    z = sceVu0InnerProduct(unit, fwd);
+    if (len > 1e-4f)
+    {
+        sceVu0ScaleVector(up, up, 1.f / len);
+        sceVu0OuterProduct(right, fwd, up);
+        x = sceVu0InnerProduct(unit, right);
+    }
+    else
+    {
+        /* Looking straight along `top`: no left or right to give, which the
+         * ROM's own test cannot tell either. */
+        x = 0.f;
+    }
+
+    if (isfinite(x) && isfinite(z))
+    {
+        out[0] = x;
+        out[1] = z;
+    }
+}
+
+void MioPan_Snd3DSetVoiceDirection(void *hndl, int core, int voice_no)
+{
+    const float *dir;
+
+    if (voice_no < 0)
+        return;
+
+    /* Mono puts every voice in the middle, as the ROM's own option does. */
+    if (hndl == (void *)0 || SndIsMono())
+    {
+        MioPan_VoiceClearDirection(core, voice_no);
+        return;
+    }
+
+    dir = snd_3d_dir[(SND_3D_WRK *)hndl - snd_3d_wrk];
+    MioPan_VoiceSetDirection(core, voice_no, dir[0], dir[1]);
+}

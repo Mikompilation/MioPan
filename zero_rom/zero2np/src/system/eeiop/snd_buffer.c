@@ -207,6 +207,10 @@ int SndBufPlay(int adrs, int core, int effect, int vol, int bvol, int pitch,
     SndCalcValue(vol, pan, bvol, sbp->pitch, sbp->bpitch, type, s3d,
                  &sbp->p.vol, &sbp->p.pitch, 1.f);                  /* 234 */
 
+    /* PORT: and where it is, for the surround mix -- before REQ_SB_PLAY, so
+     * the voice keys on already in place. */
+    MioPan_Snd3DSetVoiceDirection(s3d, core, voice_no);
+
     sbp->p.attr.core   = core;                                               /* 237 */
     sbp->p.attr.effect = effect;                                             /* 238 */
     sbp->p.attr.loop   = loop;                                               /* 239 */
@@ -347,6 +351,10 @@ void SndBufPlayMain(void)
             SndCalcValue(sbp->vol, sbp->pan, sbp->bvol, sbp->pitch,
                          sbp->bpitch, sbp->p.attr.type, sbp->s3d,
                          &volset, &pitch, 1.f);                     /* 364 */
+
+            /* PORT: the direction moves with the volume (surround mix). */
+            MioPan_Snd3DSetVoiceDirection(sbp->s3d, sbp->p.attr.core,
+                                          sbp->p.voice_no);
 
             if (volset.l != sbp->p.vol.l || volset.r != sbp->p.vol.r)        /* 368 */
             {

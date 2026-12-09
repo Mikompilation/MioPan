@@ -90,8 +90,10 @@ cbuffer MikuPanUniforms : register(b0, MIKUPAN_UNIFORM_SPACE)
     // MikuPanFixClipZ()).  y = 1: mvp carries the vertices from the camera
     // the CPU projected them with to this present's -- a billboard or an
     // anchored effect sprite under frame smoothing's in-between camera
-    // (DrawCommand::follow); 0 leaves them as queued.  zw spare.  Appended
-    // for the same reason as uAlphaTest.
+    // (DrawCommand::follow); 0 leaves them as queued.  z = 1: the draw writes
+    // depth whatever its alpha, so sprite.frag must not drop it where it is
+    // fully transparent (DrawCommand::lays_depth).  w spare.  Appended for the
+    // same reason as uAlphaTest.
     float4 uClipZ;
 
     // Projected-shadow receiver culling, per cast shadow -- what the ROM's

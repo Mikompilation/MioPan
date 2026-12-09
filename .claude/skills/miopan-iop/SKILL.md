@@ -883,6 +883,47 @@ one output stream, **after** the mix, never on a register the ROM can read back
   chosen by code, and the ROM's own option screen writes one value into both.
   Splitting buses on it would mean guessing which data is which.
 
+### Surround mixing (Options > Audio > Mixing)
+
+`MioPan_VoiceSetMixing()`: Original, 5.1 or 7.1, saved as `[audio] mixing`.
+**Original is the untouched stereo path and must stay so:** `MixBlock()` hands
+the block to `MixBlockSurround()` before any of its own code runs. A harness
+that `#include`s `iop_voice.cpp`, stubs the libsd callbacks and calls
+`MixBlock()` directly proved the original output bit-identical to the code
+before surround (400 blocks with reverb, key-off, volume and master changes).
+Re-run that comparison after touching the mixer.
+
+- **Every SPU2 voice is a mono source with a pan, so it can be placed again.**
+  Loudness is the power of its VOLL/VOLR, so ROM fades, pause ramps and distance
+  all still apply. Placement: a positioned voice by its direction; any other on
+  FL-FC-FR by the tangent law of its VOLL/VOLR, half its power there and half
+  left on FL/FR as the pair has it. All of a centred voice in FC is 3 dB hotter
+  than an original channel, and Mio's damage cry went over full scale that way.
+- **Directions come from the EE, lock-free.** The ROM's `Snd3DCalc()` only
+  tests the *sign* of (top x dir) . unit, and front/back changes its stereo
+  levels by about 1 dB, so the angle is lost by the time VOLL/VOLR exist.
+  `snd_3d.c` keeps the listener-frame direction per slot, and the four
+  `SndCalcValue()` sites that know their voice (snd_buffer.c x2,
+  snd_stream.c x2) call `MioPan_Snd3DSetVoiceDirection()`. That is one atomic
+  word per voice, because the game thread must never wait for a mixing pass.
+- **Reverb return:** half its power on FL/FR, the rest to the rears (5.1), or
+  to the sides and backs (7.1), each through its own 12-29 ms delay. Movie
+  auto-DMA stays on FL/FR. LFE is silent.
+- **Count in frames, not bytes.** The pacing target and
+  `MioPan_VoiceAutoDmaGetOffset()` used queue bytes. A surround frame is 24 or 32
+  bytes against stereo's 4: the lead shrinks to a sixth, and the movie clock
+  lands 6-8x behind.
+- **WASAPI ignores the channel request**: the device always runs the system's
+  mix format. A reopen there changes nothing and costs about 0.7 s of
+  silence. `device_sets_channels` learns this on the first open whose count
+  differs from the request, and later switches only change the stream format.
+  Other backends get close-then-open, because a second logical device would
+  inherit the physical format.
+- **Key-on must not test for a device.** A switch closes the device for a
+  moment, and a refused stream voice wedges the stream. It tests
+  `mixer_running`; `RunWithoutDevice()` drains by the clock if no device
+  reopens at all.
+
 ### Reverb
 
 `iop_reverb.cpp`. The PlayStation reverb network, unchanged on SPU2 apart from

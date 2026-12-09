@@ -735,16 +735,33 @@ GPHASE_ENUM one_Story_Normal(GPHASE_ENUM dummy)
         {
             SetIngamePauseMode(1);                                      /* 929 */
         }
+        /* PORT: from the shipped EU build -- SELECT opens the map.  The
+         * prototype is a debug build and has the debug menu on SELECT
+         * instead (below).  Retail's one_Story_Normal (0x19ef60) ends this
+         * else at 0x19f170 with exactly this test: a fresh SELECT
+         * (pad[0].one, 0x100 is SCE_PADselect) and the START menu's
+         * free-memory floor, but none of its finder, lock or pressure
+         * conditions.  GID_STORY_MAP was already whole here (init_Story_Map
+         * -> MapViewInit opens the menu on its map page); only this request
+         * was missing.  Triangle closes it, as on the menu's map page:
+         * retail's map pad (0x1ca9e0) never reads SELECT.  [developer]
+         * debug_menu gives SELECT back to the debug menu, so the two never
+         * compete for one press. */
+        else if (MioPan_ConfigDebugMenuEnabled() == 0
+                 && (pad[0].one & 0x100) != 0               /* SELECT */
+                 && 0x2a23ff < mem_utilQueryTotalFreeSize())
+        {
+            SetIngameMapMode(1);
+        }
     }
 
-    /* PORT DEVIATION: the ROM opens the debug menu on any SELECT press in
-     * normal play.  SELECT is Tab and the gamepad's Back button on the port's
-     * default bindings, so players landed in a developer menu by accident; the
-     * shortcut now also needs [developer] debug_menu in miopan.ini, and with it
-     * on this is the ROM's test unchanged.  Nothing legitimate is lost: no
-     * paddat[] row maps SELECT (cnt[13]), so the map, the menus and the finder
-     * never see it, and its other direct readers -- movie.c's pause toggle,
-     * main.c's soft-reset chord, the screen saver -- are untouched. */
+    /* PORT DEVIATION: the prototype opens the debug menu on any SELECT press
+     * in normal play, where the released game opens the map (above).  SELECT
+     * is Tab and the gamepad's Back button on the port's default bindings, so
+     * players landed in a developer menu by accident; the shortcut now needs
+     * [developer] debug_menu in miopan.ini, and with it on this is the ROM's
+     * test unchanged.  SELECT's other direct readers -- movie.c's pause
+     * toggle, main.c's soft-reset chord, the screen saver -- are untouched. */
     if (*key_now[0xd] == 1 && MioPan_ConfigDebugMenuEnabled() != 0)     /* 933 */
     {
         SetIngameDbgMenu(1);                                            /* 934 */
