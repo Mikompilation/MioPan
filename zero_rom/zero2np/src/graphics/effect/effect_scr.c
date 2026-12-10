@@ -2100,7 +2100,8 @@ void SetOverRap(EFFECT_CONT *ec)
     {
         /* Grab the frame just displayed and halve it into the EE stash. */
         LocalCopyLtoB(0, 0, (sys_wrk.count + 1 & 1) * 0x1180);
-        EffImageHalf32((u_int *)MioPan_GetHostPointer(0x1e79b00), 640, 448);
+        EffImageHalf32((u_int *)MioPan_GetHostPointer(EFFECT_WRK1_ADDR),
+                       640, 448);           /* the ROM's literal is 0x1e79b00 */
         alp = 128.0f;
     }
 

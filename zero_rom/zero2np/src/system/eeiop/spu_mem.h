@@ -1,7 +1,7 @@
 /* ==========================================================================
  *  system/eeiop/spu_mem.h
  *
- *  SPU2 RAM allocator (spu_mem.c).  The 2 MB of sound RAM is described by a
+ *  SPU2 RAM allocator (spu_mem.c).  The sound RAM is described by a
  *  singly-linked list of SPU_BUF records, each "a used run followed by a free
  *  run": `size` bytes in use at `adrs`, then `next_buf_len` bytes free before
  *  the next record starts.  spu_buf[0] is the head and is never released, so
@@ -13,8 +13,15 @@
 #ifndef _SYSTEM_EEIOP_SPU_MEM_H
 #define _SYSTEM_EEIOP_SPU_MEM_H
 
-/* Total SPU2 RAM. */
-#define SPU_MEMORY_SIZE     0x200000
+/* Total SPU2 RAM.  PORT: was 0x200000, the PS2's 2 MB.  The port's SPU RAM is
+ * bigger and its size is decided at run time -- MioPan_SpuRamSize() in
+ * sdk/libsd.h, which spu_mem.c includes; only spu_mem.c expands this.  The free
+ * list therefore starts out covering all of it, and the reverb area, which
+ * GetSPUEffectMemory() puts as high as it can, lands at the top of the real
+ * RAM -- the address the IOP's SPU_MEM_END anchors both cores on at boot. */
+#define SPU_MEMORY_SIZE     ((int)MioPan_SpuRamSize())
+/* The PS2's figure, kept for the port's note when a block first lands past it. */
+#define SPU_MEMORY_SIZE_PS2 0x200000
 /* Reverb areas have to end on a 128 KB boundary. */
 #define SPU_EFFECT_ALIGN    0x20000
 

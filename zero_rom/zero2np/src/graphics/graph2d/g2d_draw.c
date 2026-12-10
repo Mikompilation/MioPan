@@ -1448,8 +1448,8 @@ int G2dScreenToGsPage(int block, int dbw_pages, int src_x, int src_y,
 // and reading them back would spend a GPU sync per camera flash and per heavy
 // ghost hit on nothing.  Every other destination is a buffer its caller owns
 // and is about to read: SpCmnGetScreen(), menu.c's backdrop grab.
-#define G2D_EFFECT_STASH_0  0x1e79b00
-#define G2D_EFFECT_STASH_1  0x1f05b00
+#define G2D_EFFECT_STASH_0  EFFECT_WRK1_ADDR    // the ROM's literal: 0x1e79b00
+#define G2D_EFFECT_STASH_1  EFFECT_WRK2_ADDR    // the ROM's literal: 0x1f05b00
 
 // Fill a `w` x `h` EE image of GS page `v_adrs` with the real screen.
 //
@@ -1600,11 +1600,11 @@ void LocalCopyLtoB(int type, int no, int addr)
 {
     uintptr_t ee_adrs;
 
-    ee_adrs = 0x1f05b00;
+    ee_adrs = G2D_EFFECT_STASH_1;
 
     if (no == 0)
     {
-        ee_adrs = 0x1e79b00;
+        ee_adrs = G2D_EFFECT_STASH_0;
     }
 
     LocalCopyLtoBAdrs(type, ee_adrs, addr);
@@ -1755,11 +1755,11 @@ void LocalCopyBtoL(int type, int no, int addr)
 {
     uintptr_t ee_adrs;
 
-    ee_adrs = 0x1f05b00;
-    
+    ee_adrs = G2D_EFFECT_STASH_1;
+
     if (no == 0)
     {
-        ee_adrs = 0x1e79b00;
+        ee_adrs = G2D_EFFECT_STASH_0;
     }
 
     LocalCopyBtoLAdrs(type, ee_adrs, addr);
@@ -1910,21 +1910,29 @@ void LocalCopyLtoL(int type, int addr1, int addr2)
 }
 
 // ──────────────────────────────────────────────────────────────────────
-// PK2D packet ring.  Pinned to the fixed PACKET2D EE region.
+// PK2D packet ring.  Pinned to the fixed PACKET2D EE region: two 0x8000 index
+// halves from PACKET2D_ADDR, the packet buffer 0x10000 up, and SwapPK2Dbuf()'s
+// uncached (0x20000000) alias of both.  The ROM spells every one as a literal
+// (0x1e79b00, 0x1e89b00, 0x21e89b00).  None of them is dereferenced on the
+// host: the 2D packets go through dmaVif1's buffers (GetPK2Dbuf()).
+
+#define PK2D_IDX_ADDR   PACKET2D_ADDR
+#define PK2D_BUF_ADDR   (PACKET2D_ADDR + 0x10000)
+#define PK2D_UNCACHED   0x20000000
 
 void InitPK2Dbuf(void)
 {
-    pk2d_wrk.buf_top = (Q_WORDDATA *)0x1e89b00;
-    pk2d_wrk.idx_top = (Q_WORDDATA *)0x1e79b00;
-    pk2d_wrk.idx_now = (Q_WORDDATA *)0x1e79b00;
-    pk2d_wrk.buf_now = (Q_WORDDATA *)0x1e89b00;
+    pk2d_wrk.buf_top = (Q_WORDDATA *)PK2D_BUF_ADDR;
+    pk2d_wrk.idx_top = (Q_WORDDATA *)PK2D_IDX_ADDR;
+    pk2d_wrk.idx_now = (Q_WORDDATA *)PK2D_IDX_ADDR;
+    pk2d_wrk.buf_now = (Q_WORDDATA *)PK2D_BUF_ADDR;
 }
 
 void SwapPK2Dbuf(void)
 {
-    pk2d_wrk.buf_now = (Q_WORDDATA *)0x21e89b00;
-    pk2d_wrk.buf_top = (Q_WORDDATA *)0x21e89b00;
-    pk2d_wrk.idx_now = (Q_WORDDATA *)(((u_int)sys_wrk.count & 1) * 0x8000 + 0x1e79b00 | 0x20000000);
+    pk2d_wrk.buf_now = (Q_WORDDATA *)(PK2D_BUF_ADDR | PK2D_UNCACHED);
+    pk2d_wrk.buf_top = (Q_WORDDATA *)(PK2D_BUF_ADDR | PK2D_UNCACHED);
+    pk2d_wrk.idx_now = (Q_WORDDATA *)(((u_int)sys_wrk.count & 1) * 0x8000 + PK2D_IDX_ADDR | PK2D_UNCACHED);
     pk2d_wrk.idx_top = pk2d_wrk.idx_now;
 }
 

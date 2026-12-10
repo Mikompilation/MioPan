@@ -2,7 +2,8 @@
  *  iop_voice.h  (SPU2 voice engine — PC-port implementation)
  *
  *  The synthesiser half of the SPU2 model.  iop_libsd.cpp owns the registers
- *  and the 2 MB of SPU RAM; this owns the 48 voices that actually read that
+ *  and the SPU RAM (8 MB here, the PS2's 2 MB under MIOPAN_PS2_MEMORY=1 --
+ *  MioPan_SpuRamSize()); this owns the 48 voices that actually read that
  *  RAM, decode its ADPCM, run the ADSR envelope, mix them into one stream --
  *  the original stereo, or 5.1 / 7.1, see "mixing" below -- and put it on an
  *  audio device.  iop_reverb.cpp is the wet half of that mix.

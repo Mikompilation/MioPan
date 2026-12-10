@@ -22,4 +22,8 @@ void  my_mallocDrawMemory(MY_MALLOC *my_malloc, HEAP_DRAW_FUNC draw_rect_func,
                           HEAP_DRAW_FUNC draw_line_func, int xx, int yy,
                           int ww, int hh);
 
+/* PORT: bytes the heap has grown by past its PS2 region since its last Init
+ * (my_malloc.c's my_mallocGrow()); 0 for a heap still inside it. */
+int   my_mallocQueryGrownSize(MY_MALLOC *my_malloc);
+
 #endif /* _COMMON_MY_MALLOC_H */

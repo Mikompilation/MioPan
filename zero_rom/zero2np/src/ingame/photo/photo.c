@@ -92,7 +92,7 @@
  * ------------------------------------------------------------------------ */
 #define PHOTO_FRAME_BUF_ADRS    0x1180
 #define PHOTO_CAPTURE_ADRS      0x2bc0
-#define PHOTO_WORK_ADRS         0x01e79b00
+#define PHOTO_WORK_ADRS         PACKET2D_ADDR   /* the ROM's literal: 0x1e79b00 */
 #define SPHOTO_ONE_SIZE         0x1000
 
 /* --------------------------------------------------------------------------

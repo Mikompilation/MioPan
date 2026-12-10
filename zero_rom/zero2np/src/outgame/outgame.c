@@ -45,6 +45,7 @@
 #include "../ingame/loading/loading.h"      // GetLoadingTexMem / LoadingTexLoadReq / ReleaseLoadingTexMem
 #include "../ingame/menu/menu_cam_main.h"   // MenuCamMainBackGroundLoadReq / MenuCamMainMemFree
 #include "../ingame/photo/finder_dpad.h"    // FinderDpadLoadOnce (port)
+#include "../ingame/menu/menu.h"            // MENU_*_TEX_ADRS
 #include "../ingame/photo/m_plyr_camera.h"  // CNPlyrCamera / m_plyr_camera
 #include "../save_load/prg/game_data_save.h"    // GameDataSaveBackGroundLoadReq / GameDataSaveTexMemFree
 #include "../album/prg/album.h"     // AlbumBackGroundLoadReq / AlbumEnd
@@ -250,10 +251,10 @@ void BackGroundLoadReq(void)
 // VCI region.  Addresses are the fixed ingame load layout.
 static void IngameLoadOnce(void)
 {
-    LoadReq(GetLanguage() + MENU_BG_PK2, 0x19368c0);
-    LoadReq(MENU_TOUROU_PK2, 0x1950ec0);
-    LoadReq(GetLanguage() + MENU_PLAYDATA_PK2, 0x1973cc0);
-    LoadReq(GetLanguage() + MENU_STATUS_PK2, 0x19981c0);
+    LoadReq(GetLanguage() + MENU_BG_PK2, MENU_BG_TEX_ADRS);
+    LoadReq(MENU_TOUROU_PK2, MENU_TOUROU_TEX_ADRS);
+    LoadReq(GetLanguage() + MENU_PLAYDATA_PK2, MENU_PLAYDATA_TEX_ADRS);
+    LoadReq(GetLanguage() + MENU_STATUS_PK2, MENU_STATUS_TEX_ADRS);
     m_plyr_camera.SetUp();
     FinderDpadLoadOnce();           // PORT: the finder d-pad's item pictures
     LoadReq(VCITEST_PK2, CAMERA_VCI_ADDR);
