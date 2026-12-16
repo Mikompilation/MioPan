@@ -145,6 +145,22 @@ McFile *GetHandle(int fd)
     return &open_files[fd];
 }
 
+/* The game's step machines give up on a failed write without closing its file.
+ * On Windows SDL shares a file it has open for writing with nobody, so a handle
+ * left behind has to go before that file can be opened or deleted again. */
+void CloseLeftOpen(const std::filesystem::path &path)
+{
+    for (McFile &file : open_files)
+    {
+        if (file.fp != 0 && file.path == path)
+        {
+            MioPan_FileCloseHandle(file.fp);
+            file.fp = 0;
+            file.path.clear();
+        }
+    }
+}
+
 /* ---- space ------------------------------------------------------------- */
 
 /* Why `size` bytes did not reach `path`: SDL says only that they did not, so
@@ -378,6 +394,7 @@ int sceMcOpen(int port, int slot, const char *name, int mode)
         fmode = "rb";
     }
 
+    CloseLeftOpen(path);
     fp = MioPan_FileOpen(MioPanSave::PathUtf8(path).c_str(), fmode);
     if (fp == 0)
     {
@@ -507,6 +524,7 @@ int sceMcDelete(int port, int slot, const char *name)
         return PostResult(sceMcResNotEmpty);
     }
 
+    CloseLeftOpen(path);
     std::filesystem::remove(path, ec);
     return PostResult(ec ? sceMcResDeniedPermit : sceMcResSucceed);
 }
