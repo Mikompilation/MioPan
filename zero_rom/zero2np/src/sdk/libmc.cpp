@@ -1,4 +1,3 @@
-#include <cerrno>
 /* ==========================================================================
  *  libmc.cpp  (SCE PS2 memory-card library -- PC-port shim)
  *
@@ -8,11 +7,12 @@
  *  of it is a filesystem rather than a "no card inserted" stub -- with the
  *  latter the whole system/mc folder would be unreachable code.
  *
- *  PORT DEVIATION, deliberate: this file talks to std::filesystem directly
- *  rather than going through miopan/io/miopan_file.  That wrapper is a stream
- *  API and has no notion of directories, creation, enumeration or deletion --
- *  all four of which libmc is.  Growing it a directory API for one consumer
- *  would be worse than this note.
+ *  PORT DEVIATION, deliberate: directories go through std::filesystem rather
+ *  than miopan/io/miopan_file.  That wrapper is a stream API and has no notion
+ *  of creating, listing or deleting one, and growing it a directory API for one
+ *  consumer would be worse than this note.  The files themselves do go through
+ *  it: SDL takes the path as UTF-8 on every platform, where std::fopen() on
+ *  Windows cannot open anything under a user folder named "José".
  *
  *  The asynchronous handshake is preserved, because every system/mc module is
  *  a step machine built around it: a request does its work immediately, parks
@@ -39,7 +39,9 @@
 #include <cstdio>
 #include <cstring>
 
+#include "../miopan/io/miopan_file.h"
 #include "../miopan/io/miopan_paths.h"
+#include "../miopan/save/miopan_save_paths.h"
 
 namespace
 {
@@ -52,8 +54,8 @@ const int MC_MAX_OPEN_FILES = 8;
 
 struct McFile
 {
-    std::FILE  *fp;
-    std::string path;
+    MioPan_File          *fp;
+    std::filesystem::path path;
 };
 
 McFile open_files[MC_MAX_OPEN_FILES];
@@ -76,7 +78,7 @@ std::filesystem::path CardRoot(int port, int slot)
         return std::filesystem::path(".") / leaf;
     }
 
-    return std::filesystem::path(path);
+    return std::filesystem::u8path(path);
 }
 
 /* The game hands over names in three shapes: "DIR", "/DIR/FILE" and the
@@ -116,7 +118,7 @@ int PostResult(int result)
 
 /* ---- handles ----------------------------------------------------------- */
 
-int AllocHandle(std::FILE *fp, const std::string &path)
+int AllocHandle(MioPan_File *fp, const std::filesystem::path &path)
 {
     int i;
 
@@ -144,6 +146,17 @@ McFile *GetHandle(int fd)
 }
 
 /* ---- space ------------------------------------------------------------- */
+
+/* Why `size` bytes did not reach `path`: SDL says only that they did not, so
+ * ask whether the disk holding it has room for them. */
+int WriteFailure(const std::filesystem::path &path, std::uintmax_t size)
+{
+    std::error_code ec;
+    const std::filesystem::space_info space =
+        std::filesystem::space(path.parent_path(), ec);
+
+    return (!ec && space.available < size) ? sceMcResFullDevice : sceMcResFailReplace;
+}
 
 int Clusters(std::uintmax_t bytes)
 {
@@ -189,7 +202,7 @@ int sceMcInit(void)
     {
         if (open_files[i].fp != 0)
         {
-            std::fclose(open_files[i].fp);
+            MioPan_FileCloseHandle(open_files[i].fp);
             open_files[i].fp = 0;
         }
     }
@@ -341,7 +354,7 @@ int sceMcOpen(int port, int slot, const char *name, int mode)
     std::filesystem::path path;
     std::error_code       ec;
     const char           *fmode;
-    std::FILE            *fp;
+    MioPan_File          *fp;
     int                   fd;
 
     if (init_done == 0)
@@ -365,16 +378,16 @@ int sceMcOpen(int port, int slot, const char *name, int mode)
         fmode = "rb";
     }
 
-    fp = std::fopen(path.string().c_str(), fmode);
+    fp = MioPan_FileOpen(MioPanSave::PathUtf8(path).c_str(), fmode);
     if (fp == 0)
     {
         return PostResult(sceMcResNoEntry);
     }
 
-    fd = AllocHandle(fp, path.string());
+    fd = AllocHandle(fp, path);
     if (fd < 0)
     {
-        std::fclose(fp);
+        MioPan_FileCloseHandle(fp);
         return PostResult(sceMcResUpLimitHandle);
     }
 
@@ -398,9 +411,8 @@ int sceMcClose(int fd)
         return PostResult(sceMcResNoEntry);
     }
 
-    const int closed = std::fclose(f->fp);
-    const int result = closed == 0 ? sceMcResSucceed
-        : (errno == ENOSPC ? sceMcResFullDevice : sceMcResFailReplace);
+    const int result = MioPan_FileCloseHandle(f->fp) == 0
+        ? sceMcResSucceed : WriteFailure(f->path, MC_CLUSTER_SIZE);
     f->fp = 0;
     f->path.clear();
 
@@ -423,7 +435,7 @@ int sceMcRead(int fd, void *buff, int size)
         return PostResult(sceMcResNoEntry);
     }
 
-    got = std::fread(buff, 1, (std::size_t)size, f->fp);
+    got = MioPan_FileRead(f->fp, buff, (std::size_t)size);
     return PostResult((int)got);
 }
 
@@ -443,9 +455,9 @@ int sceMcWrite(int fd, const void *buff, int size)
         return PostResult(sceMcResNoEntry);
     }
 
-    put = std::fwrite(buff, 1, (std::size_t)size, f->fp);
-    if (put != (std::size_t)size || std::fflush(f->fp) != 0)
-        return PostResult(errno == ENOSPC ? sceMcResFullDevice : sceMcResFailReplace);
+    put = MioPan_FileWrite(f->fp, buff, (std::size_t)size);
+    if (put != (std::size_t)size || MioPan_FileFlush(f->fp) != 0)
+        return PostResult(WriteFailure(f->path, (std::uintmax_t)size));
     return PostResult((int)put);
 }
 

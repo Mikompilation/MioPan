@@ -64,6 +64,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <exception>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <vector>
@@ -603,7 +604,8 @@ void EnsureLog()
         try
         {
             auto file = std::make_shared<spdlog::sinks::rotating_file_sink_mt>(
-                g_path, kRotateBytes, kRotateFiles, true);
+                std::filesystem::u8path(g_path).native(), kRotateBytes,
+                kRotateFiles, true);
             file->set_pattern("[%Y-%m-%d %H:%M:%S.%e] [%-4n] [%-8l] %v");
             sinks.push_back(std::move(file));
         }

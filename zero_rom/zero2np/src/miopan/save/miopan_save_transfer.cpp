@@ -1,4 +1,5 @@
 #include "miopan_save_transfer.h"
+#include "miopan/io/miopan_file.h"
 #include "miopan/io/miopan_paths.h"
 #include "miopan_memory_card.h"
 #include "miopan_save_paths.h"
@@ -8,17 +9,10 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <set>
 #include <system_error>
-#ifdef _WIN32
-#include <io.h>
-#else
-#include <fcntl.h>
-#include <unistd.h>
-#endif
 namespace MioPanSave
 {
 namespace
@@ -51,22 +45,12 @@ Bytes Read(const fs::path &p, size_t limit = 1024 * 1024)
 }
 void Write(const fs::path &p, const Bytes &bytes, bool exclusive = false)
 {
-#ifdef _WIN32
-    FILE *f = _wfopen(p.c_str(), exclusive ? L"wbx" : L"wb");
-#else
-    FILE *f = std::fopen(p.c_str(), exclusive ? "wbx" : "wb");
-#endif
+    MioPan_File *f = MioPan_FileOpen(PathUtf8(p).c_str(), exclusive ? "wbx" : "wb");
     if (!f)
         throw std::runtime_error("Cannot create staged file: " + PathUtf8(p.filename()));
-    bool ok = std::fwrite(bytes.data(), 1, bytes.size(), f) == bytes.size() && std::fflush(f) == 0;
-#ifdef _WIN32
-    if (ok)
-        ok = _commit(_fileno(f)) == 0;
-#else
-    if (ok)
-        ok = fsync(fileno(f)) == 0;
-#endif
-    if (std::fclose(f) != 0)
+    bool ok = MioPan_FileWrite(f, bytes.data(), bytes.size()) == bytes.size() &&
+              MioPan_FileFlush(f) == 0;
+    if (MioPan_FileCloseHandle(f) != 0)
         ok = false;
     if (!ok)
     {
@@ -77,20 +61,6 @@ void Write(const fs::path &p, const Bytes &bytes, bool exclusive = false)
         }
         throw std::runtime_error("Writing save data failed; original files were retained.");
     }
-}
-void SyncDirectory(const fs::path &path)
-{
-#ifndef _WIN32
-    int fd = open(path.c_str(), O_RDONLY | O_DIRECTORY);
-    if (fd < 0)
-        throw std::runtime_error("Cannot sync save directory.");
-    const int result = fsync(fd);
-    const int error = errno;
-    close(fd);
-    // Some removable/network filesystems cannot flush directory handles.
-    if (result != 0 && error != EINVAL && error != ENOTSUP)
-        throw std::runtime_error("Cannot sync save directory.");
-#endif
 }
 Bytes ConvertSystem(Bytes data, SaveVersion version)
 {
@@ -164,8 +134,6 @@ void WriteFolder(const fs::path &path, const Folder &folder)
     fs::create_directories(path);
     for (const auto &f : folder.files)
         Write(path / f.first, f.second);
-    SyncDirectory(path);
-    SyncDirectory(path.parent_path());
 }
 } // namespace
 std::filesystem::path PcFolder()
@@ -482,7 +450,6 @@ void CommitFolder(const Storage &expected, const Folder &folder, bool native, st
         }
         fs::rename(stage, dest);
         installed = true;
-        SyncDirectory(dest.parent_path());
     }
     catch (...)
     {
@@ -527,7 +494,6 @@ void CommitCard(const fs::path &path, const Bytes &bytes)
         Write(dest, bytes, true);
         published = true;
         fs::remove(stage);
-        SyncDirectory(dest.parent_path());
     }
     catch (...)
     {

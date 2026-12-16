@@ -248,17 +248,29 @@ int64_t MioPan_FileStreamSize(MioPan_File *f)
     return f->is_region ? f->region_size : (int64_t)SDL_GetIOSize(f->io);
 }
 
-void MioPan_FileCloseHandle(MioPan_File *f)
+int MioPan_FileFlush(MioPan_File *f)
 {
+    if (f == 0 || f->io == 0)
+    {
+        return -1;
+    }
+    return SDL_FlushIO(f->io) ? 0 : -1;
+}
+
+int MioPan_FileCloseHandle(MioPan_File *f)
+{
+    int result = 0;
+
     if (f == 0)
     {
-        return;
+        return 0;
     }
-    if (f->io != 0)
+    if (f->io != 0 && !SDL_CloseIO(f->io))
     {
-        SDL_CloseIO(f->io);
+        result = -1;
     }
     free(f);
+    return result;
 }
 
 }

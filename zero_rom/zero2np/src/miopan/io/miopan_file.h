@@ -51,7 +51,10 @@ size_t       MioPan_FileWrite(MioPan_File *f, const void *buf, size_t size);
 int          MioPan_FileSeek(MioPan_File *f, int64_t offset, int whence);
 int64_t      MioPan_FileTell(MioPan_File *f);
 int64_t      MioPan_FileStreamSize(MioPan_File *f);
-void         MioPan_FileCloseHandle(MioPan_File *f);
+// Pushes written bytes out to the disk.  0 on success, -1 on failure.
+int          MioPan_FileFlush(MioPan_File *f);
+// 0 on success, -1 if the last of the data could not be written.
+int          MioPan_FileCloseHandle(MioPan_File *f);
 
 #ifdef __cplusplus
 }

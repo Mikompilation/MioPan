@@ -2,6 +2,7 @@
 
 #include "io/miopan_paths.h"
 
+#include <SDL3/SDL_iostream.h>
 #include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_timer.h>
 
@@ -147,12 +148,12 @@ void ReportStutterFrame(uint64_t frame_ticks, uint64_t workload_ticks,
         return;
     }
 
-    FILE *fp = std::fopen(path, "a");
-    if (fp == nullptr)
+    SDL_IOStream *io = SDL_IOFromFile(path, "a");
+    if (io == nullptr)
     {
         return;
     }
-    std::fprintf(fp,
+    SDL_IOprintf(io,
                  "frame %llu  work %8.2f  paced %8.2f  "
                  "sgd %7.2f  meshcpu %7.2f  meshlit %7.2f  meshskin %7.2f  "
                  "texmiss %7.2f  gsupload %7.2f  "
@@ -180,7 +181,7 @@ void ReportStutterFrame(uint64_t frame_ticks, uint64_t workload_ticks,
                  (double)g_frame.gpu_idle_wait_ticks * scale,
                  (double)g_frame.present_wait_ticks * scale,
                  g_frame_note);
-    std::fclose(fp);
+    SDL_CloseIO(io);
 }
 
 bool ValidPhase(MioPanProfilePhase phase)
