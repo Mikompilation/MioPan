@@ -16,8 +16,13 @@
 #include <RmlUi/Core.h>
 
 #include <SDL3/SDL_dialog.h>
+#include <SDL3/SDL_gamepad.h>
+#include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_log.h>
+#include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_stdinc.h>
+#include <SDL3/SDL_timer.h>
+#include <SDL3/SDL_touch.h>
 
 #include <algorithm>
 #include <atomic>
@@ -48,6 +53,17 @@ enum class RowKind
     Choice,
     Slider,
     Action,
+    /* One of the game's buttons or stick directions, with a cell for the
+     * keyboard and mouse and one for the controller. */
+    Binding,
+};
+
+/* A binding row's two cells. */
+enum BindingCell
+{
+    kCellKeyboard = 0, /* the mouse's buttons and wheel too */
+    kCellController = 1,
+    kCellCount = 2,
 };
 
 struct Row
@@ -61,7 +77,8 @@ struct Row
     bool input_setting = false;
 
     /* Choice: an index into names (or name_of / count_of when the choices
-     * depend on the hardware or on another setting). */
+     * depend on the hardware or on another setting).  A heading's names title
+     * its columns. */
     std::vector<std::string> names;
     std::function<std::string(int)> name_of;
     std::function<int()> count_of;
@@ -83,15 +100,26 @@ struct Row
     Text action_text;
     std::function<void()> run;
 
+    /* Binding: one of miopan_input's buttons, or one way of one of its stick
+     * axes (side -1 toward 0, +1 toward 255); the name it goes by outside its
+     * section. */
+    int bind_button = -1;
+    int bind_stick = -1;
+    int bind_side = 0;
+    std::string full_label;
+
     /* Built elements, and what they show, so a refresh only touches what
      * changed. */
     Rml::Element *element = nullptr;
     Rml::Element *value = nullptr;
     Rml::Element *track = nullptr;
     Rml::Element *fill = nullptr;
+    Rml::Element *cells[kCellCount] = {};
     std::string shown_value;
     float shown_fill = -1.0f;
     int shown_enabled = -1;
+    std::string shown_cells[kCellCount];
+    int shown_cell_state[kCellCount] = {-1, -1};
 
     bool Selectable() const
     {
@@ -137,6 +165,34 @@ public:
     void ProcessEvent(Rml::Event &event) override;
 };
 
+/* A binding cell waiting for its key, button or stick. */
+struct Capture
+{
+    bool active = false;
+    RowRef row = {-1, -1};
+    int cell = kCellKeyboard;
+};
+
+/* The key, button or axis that ended a capture, kept from the menu until it
+ * is let go: a MIOPAN_SRC_* kind and its code. */
+struct Held
+{
+    int kind = MIOPAN_SRC_NONE;
+    int code = 0;
+    /* A wheel is never let go: the flick that was bound is over once nothing
+     * has come from it until this time (SDL_GetTicks). */
+    Uint64 until = 0;
+};
+
+/* Something a control answers to, and the control: a button (0..15) or a
+ * stick direction (100 + stick * 2 + side), and its name. */
+struct Use
+{
+    int owner;
+    std::string label;
+    MioPan_InputSource src;
+};
+
 struct OptionsState
 {
     Rml::Context *context = nullptr;
@@ -157,6 +213,14 @@ struct OptionsState
     std::string shown_help;
     std::string shown_prompts;
     MioPanRmlCommon::ConfirmDialog confirm;
+    Capture capture;
+    Held held;
+    /* Which cell of a binding row the cursor is on; up and down keep it. */
+    int cell = kCellKeyboard;
+    /* Every binding's sources this frame, to find the ones two controls
+     * share, and the pad they are named for. */
+    std::vector<Use> uses;
+    SDL_GamepadType pad_type = SDL_GAMEPAD_TYPE_UNKNOWN;
 };
 
 OptionsState g_opt;
@@ -1137,20 +1201,1029 @@ Page ControlsPage()
         InputAction("Reset gyro", Fixed("Gyro aiming back to its defaults."),
                     "Reset", [] { MioPan_InputResetGyroSettings(); }),
         [] { return MioPan_InputGyroSettingsAreDefault() == 0; }));
+    return page;
+}
 
-    rows.push_back(Heading("Bindings"));
+/* ---------------------------------------------------------------------------
+ *  Bindings -- the overlay's Settings > Controls window, as rows.
+ *
+ *  The game's 16 buttons and its sticks' four axes are all it reads
+ *  (io/miopan_input.h), so a binding changed here moves that control
+ *  everywhere at once: play, the game's menus and its raw pad tests alike.
+ *  A row is one of them, with a cell for the keyboard and mouse and one for
+ *  the controller.  Choosing a cell waits for the key, the mouse button or
+ *  wheel, the pad's button or trigger, or the stick, taken from the raw events
+ *  (TakeEvent) before the backend makes menu keys of them.  Escape gives up and Backspace leaves the cell unbound,
+ *  as in the overlay; Delete or Square on a cell clears it too.  A source two
+ *  controls answer to is allowed -- both fire -- and is pointed out, because
+ *  it is almost always a mistake.  The menus' own keys and buttons do not go
+ *  through the bindings, so no binding can lock the player out of them.
+ * ------------------------------------------------------------------------ */
+
+/* Half a stick's or a trigger's travel before a push counts as the one being
+ * waited for, so a stick resting off-centre or a trigger brushed on the way
+ * to a button does not bind itself; and where it counts as let go. */
+constexpr int kCaptureTravel = 16000;
+constexpr int kReleaseTravel = 8000;
+/* The threshold the input layer gives an axis source by default
+ * (MIOPAN_TRIGGER_THRESHOLD), so the settings file need not spell it out. */
+constexpr int kAxisThreshold = 8000;
+constexpr int kMaxRampFrames = 30;
+/* How long after its last notch a bound flick of the wheel counts as over. */
+constexpr Uint64 kWheelRestMs = 250;
+
+/* What an unbound cell shows: an em dash. */
+constexpr const char *kUnbound = "\xE2\x80\x94";
+
+/* The game's buttons, by miopan_input's index, as the DUALSHOCK names them. */
+const char *const kButtonNames[MIOPAN_PAD_BUTTON_COUNT] = {
+    "D-pad up", "D-pad down", "D-pad left", "D-pad right",
+    "Triangle", "Cross",      "Square",     "Circle",
+    "L1",       "L2",         "R1",         "R2",
+    "START",    "SELECT",     "L3",         "R3",
+};
+
+/* ---- names --------------------------------------------------------------- */
+
+enum class Lettering
+{
+    DualShock,
+    Xbox,
+    Nintendo,
+};
+
+/* No pad open is the game's own DUALSHOCK. */
+Lettering PadLettering()
+{
+    switch (g_opt.pad_type)
+    {
+    case SDL_GAMEPAD_TYPE_UNKNOWN:
+    case SDL_GAMEPAD_TYPE_PS3:
+    case SDL_GAMEPAD_TYPE_PS4:
+    case SDL_GAMEPAD_TYPE_PS5: return Lettering::DualShock;
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR: return Lettering::Nintendo;
+    default: return Lettering::Xbox;
+    }
+}
+
+const char *Lettered(const char *dualshock, const char *xbox, const char *nintendo)
+{
+    switch (PadLettering())
+    {
+    case Lettering::Xbox: return xbox;
+    case Lettering::Nintendo: return nintendo;
+    default: return dualshock;
+    }
+}
+
+/* The key on the player's own layout -- a scancode is a place on the
+ * keyboard, and the binding stays there whatever the layout prints on it. */
+std::string KeyText(int scancode)
+{
+    const SDL_Keycode key =
+        SDL_GetKeyFromScancode((SDL_Scancode)scancode, SDL_KMOD_NONE, false);
+    std::string name = key != SDLK_UNKNOWN ? SDL_GetKeyName(key) : "";
+    if (name.empty())
+    {
+        const char *code_name = SDL_GetScancodeName((SDL_Scancode)scancode);
+        name = code_name != nullptr ? code_name : "";
+    }
+    return name.empty() ? "Key " + std::to_string(scancode) : name;
+}
+
+/* A pad button as the pad in use letters it. */
+std::string PadButtonText(int button)
+{
+    const SDL_GamepadType type = g_opt.pad_type;
+    switch (button)
+    {
+    case SDL_GAMEPAD_BUTTON_SOUTH:
+    case SDL_GAMEPAD_BUTTON_EAST:
+    case SDL_GAMEPAD_BUTTON_WEST:
+    case SDL_GAMEPAD_BUTTON_NORTH:
+        return MioPanRml::PadButtonName((SDL_GamepadButton)button);
+    case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: return Lettered("L1", "LB", "L");
+    case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return Lettered("R1", "RB", "R");
+    case SDL_GAMEPAD_BUTTON_LEFT_STICK: return Lettered("L3", "LS", "LS");
+    case SDL_GAMEPAD_BUTTON_RIGHT_STICK: return Lettered("R3", "RS", "RS");
+    case SDL_GAMEPAD_BUTTON_START:
+        if (type == SDL_GAMEPAD_TYPE_PS4 || type == SDL_GAMEPAD_TYPE_PS5)
+        {
+            return "Options";
+        }
+        return Lettered("START", "Menu", "+");
+    case SDL_GAMEPAD_BUTTON_BACK:
+        if (type == SDL_GAMEPAD_TYPE_PS4)
+        {
+            return "Share";
+        }
+        if (type == SDL_GAMEPAD_TYPE_PS5)
+        {
+            return "Create";
+        }
+        return Lettered("SELECT", "View", "-");
+    case SDL_GAMEPAD_BUTTON_GUIDE: return Lettered("PS button", "Guide", "Home");
+    case SDL_GAMEPAD_BUTTON_MISC1: return Lettered("Mute", "Share", "Capture");
+    case SDL_GAMEPAD_BUTTON_TOUCHPAD: return "Touchpad";
+    case SDL_GAMEPAD_BUTTON_DPAD_UP: return "D-pad up";
+    case SDL_GAMEPAD_BUTTON_DPAD_DOWN: return "D-pad down";
+    case SDL_GAMEPAD_BUTTON_DPAD_LEFT: return "D-pad left";
+    case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: return "D-pad right";
+    /* The Elite's P1 to P4. */
+    case SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1: return "P1";
+    case SDL_GAMEPAD_BUTTON_RIGHT_PADDLE2: return "P2";
+    case SDL_GAMEPAD_BUTTON_LEFT_PADDLE1: return "P3";
+    case SDL_GAMEPAD_BUTTON_LEFT_PADDLE2: return "P4";
+    default:
+    {
+        const char *name = SDL_GetGamepadStringForButton((SDL_GamepadButton)button);
+        return name != nullptr ? name : "Button " + std::to_string(button);
+    }
+    }
+}
+
+/* One way of a stick, or a trigger. */
+std::string PadAxisText(int axis, int dir)
+{
+    const bool back = dir < 0;
+    switch (axis)
+    {
+    case SDL_GAMEPAD_AXIS_LEFTX: return back ? "Left stick left" : "Left stick right";
+    case SDL_GAMEPAD_AXIS_LEFTY: return back ? "Left stick up" : "Left stick down";
+    case SDL_GAMEPAD_AXIS_RIGHTX: return back ? "Right stick left" : "Right stick right";
+    case SDL_GAMEPAD_AXIS_RIGHTY: return back ? "Right stick up" : "Right stick down";
+    case SDL_GAMEPAD_AXIS_LEFT_TRIGGER: return Lettered("L2", "LT", "ZL");
+    case SDL_GAMEPAD_AXIS_RIGHT_TRIGGER: return Lettered("R2", "RT", "ZR");
+    default:
+    {
+        const char *name = SDL_GetGamepadStringForAxis((SDL_GamepadAxis)axis);
+        return (name != nullptr ? std::string(name) : "Axis " + std::to_string(axis)) +
+               (back ? " -" : " +");
+    }
+    }
+}
+
+std::string MouseButtonText(int button)
+{
+    switch (button)
+    {
+    case SDL_BUTTON_LEFT: return "Left click";
+    case SDL_BUTTON_RIGHT: return "Right click";
+    case SDL_BUTTON_MIDDLE: return "Middle click";
+    default: return "Mouse " + std::to_string(button);
+    }
+}
+
+std::string MouseWheelText(int direction)
+{
+    switch (direction)
+    {
+    case MIOPAN_WHEEL_UP: return "Wheel up";
+    case MIOPAN_WHEEL_DOWN: return "Wheel down";
+    case MIOPAN_WHEEL_LEFT: return "Wheel left";
+    default: return "Wheel right";
+    }
+}
+
+std::string SourceText(const MioPan_InputSource &src)
+{
+    switch (src.kind)
+    {
+    case MIOPAN_SRC_KEY: return KeyText(src.code);
+    case MIOPAN_SRC_PAD_BUTTON: return PadButtonText(src.code);
+    case MIOPAN_SRC_PAD_AXIS: return PadAxisText(src.code, src.dir);
+    case MIOPAN_SRC_MOUSE_BUTTON: return MouseButtonText(src.code);
+    case MIOPAN_SRC_MOUSE_WHEEL: return MouseWheelText(src.code);
+    default: return "";
+    }
+}
+
+/* ---- what a cell holds --------------------------------------------------- */
+
+bool IsKeyboard(const MioPan_InputSource &src)
+{
+    return src.kind == MIOPAN_SRC_KEY || src.kind == MIOPAN_SRC_MOUSE_BUTTON ||
+           src.kind == MIOPAN_SRC_MOUSE_WHEEL;
+}
+
+bool IsController(const MioPan_InputSource &src)
+{
+    return src.kind == MIOPAN_SRC_PAD_BUTTON || src.kind == MIOPAN_SRC_PAD_AXIS;
+}
+
+bool InCell(const MioPan_InputSource &src, int cell)
+{
+    return cell == kCellKeyboard ? IsKeyboard(src) : IsController(src);
+}
+
+bool IsStick(const Row &row)
+{
+    return row.bind_stick >= 0;
+}
+
+/* The half of a stick's analog axis that pushes it toward `side`: the axis
+ * is read through the binding's sign (MioPan_InputStickValue). */
+MioPan_InputSource AnalogHalf(const MioPan_InputSource &analog, int side)
+{
+    MioPan_InputSource half = analog;
+    half.dir = side * (analog.dir < 0 ? -1 : 1);
+    return half;
+}
+
+/* A stick direction's keyboard cell is its digital source when that is a key
+ * or the mouse's; its controller cell is its half of the analog axis, and the digital
+ * source when that is a pad's. */
+std::vector<MioPan_InputSource> CellSources(const Row &row, int cell)
+{
+    std::vector<MioPan_InputSource> sources;
+    if (!IsStick(row))
+    {
+        MioPan_InputButtonBinding binding;
+        if (MioPan_InputGetButtonBinding(row.bind_button, &binding))
+        {
+            for (const MioPan_InputSource &src : binding.src)
+            {
+                if (InCell(src, cell))
+                {
+                    sources.push_back(src);
+                }
+            }
+        }
+        return sources;
+    }
+
+    MioPan_InputStickBinding binding;
+    if (MioPan_InputGetStickBinding(row.bind_stick, &binding))
+    {
+        if (cell == kCellController && binding.analog.kind == MIOPAN_SRC_PAD_AXIS)
+        {
+            sources.push_back(AnalogHalf(binding.analog, row.bind_side));
+        }
+        const MioPan_InputSource &digital =
+            row.bind_side < 0 ? binding.neg : binding.pos;
+        if (InCell(digital, cell))
+        {
+            sources.push_back(digital);
+        }
+    }
+    return sources;
+}
+
+/* What the cell shows, as RML: each source in a run of its own, so its name
+ * is translated as it is.  Empty when nothing is bound. */
+std::string CellRml(const Row &row, int cell)
+{
+    std::string rml;
+    for (const MioPan_InputSource &src : CellSources(row, cell))
+    {
+        if (!rml.empty())
+        {
+            rml += " / ";
+        }
+        rml += "<span>" + MioPanRmlCommon::Escape(SourceText(src)) + "</span>";
+    }
+    return rml;
+}
+
+int OwnerOf(const Row &row)
+{
+    return IsStick(row) ? 100 + row.bind_stick * 2 + (row.bind_side > 0 ? 1 : 0)
+                        : row.bind_button;
+}
+
+bool SameSource(const MioPan_InputSource &a, const MioPan_InputSource &b)
+{
+    return a.kind != MIOPAN_SRC_NONE && a.kind == b.kind && a.code == b.code &&
+           (a.kind != MIOPAN_SRC_PAD_AXIS || (a.dir < 0) == (b.dir < 0));
+}
+
+/* What every binding row answers to, gathered once a frame, and the pad the
+ * names are for. */
+void RefreshBindingState()
+{
+    g_opt.pad_type = MioPanRml::PadType();
+    g_opt.uses.clear();
+    for (const Page &page : g_opt.pages)
+    {
+        for (const Row &row : page.rows)
+        {
+            if (row.kind != RowKind::Binding)
+            {
+                continue;
+            }
+            for (int cell = 0; cell < kCellCount; cell++)
+            {
+                for (const MioPan_InputSource &src : CellSources(row, cell))
+                {
+                    g_opt.uses.push_back({OwnerOf(row), row.full_label, src});
+                }
+            }
+        }
+    }
+}
+
+/* A source in this cell that another control answers to as well: false, or
+ * true with the source's name and the other control's. */
+bool FindShared(const Row &row, int cell, std::string *source, std::string *other)
+{
+    const int owner = OwnerOf(row);
+    for (const MioPan_InputSource &src : CellSources(row, cell))
+    {
+        for (const Use &use : g_opt.uses)
+        {
+            if (use.owner != owner && SameSource(use.src, src))
+            {
+                if (source != nullptr)
+                {
+                    *source = SourceText(src);
+                }
+                if (other != nullptr)
+                {
+                    *other = use.label;
+                }
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/* ---- changing a cell ----------------------------------------------------- */
+
+/* `src` in place of what the cell holds, or null to leave it unbound. */
+void SetCell(const Row &row, int cell, const MioPan_InputSource *src)
+{
+    if (!IsStick(row))
+    {
+        MioPan_InputButtonBinding binding;
+        if (!MioPan_InputGetButtonBinding(row.bind_button, &binding))
+        {
+            return;
+        }
+        /* The new source takes the first slot the cell's old ones had, so a
+         * key put back where it was leaves the binding as it was. */
+        int slot = -1;
+        for (int s = 0; s < MIOPAN_INPUT_MAX_SOURCES; s++)
+        {
+            if (InCell(binding.src[s], cell))
+            {
+                if (slot < 0)
+                {
+                    slot = s;
+                }
+                binding.src[s] = MioPan_InputSource{};
+            }
+        }
+        if (src != nullptr)
+        {
+            for (int s = 0; slot < 0 && s < MIOPAN_INPUT_MAX_SOURCES; s++)
+            {
+                if (binding.src[s].kind == MIOPAN_SRC_NONE)
+                {
+                    slot = s;
+                }
+            }
+            /* Every slot the other device's: the last one gives way. */
+            binding.src[slot >= 0 ? slot : MIOPAN_INPUT_MAX_SOURCES - 1] = *src;
+        }
+        MioPan_InputSetButtonBinding(row.bind_button, &binding);
+    }
+    else
+    {
+        MioPan_InputStickBinding binding;
+        if (!MioPan_InputGetStickBinding(row.bind_stick, &binding))
+        {
+            return;
+        }
+        MioPan_InputSource &digital = row.bind_side < 0 ? binding.neg : binding.pos;
+        if (cell == kCellKeyboard)
+        {
+            if (src != nullptr)
+            {
+                digital = *src;
+            }
+            else if (IsKeyboard(digital))
+            {
+                digital = MioPan_InputSource{};
+            }
+        }
+        else
+        {
+            binding.analog = src != nullptr ? *src : MioPan_InputSource{};
+            if (src == nullptr && IsController(digital))
+            {
+                digital = MioPan_InputSource{};
+            }
+        }
+        MioPan_InputSetStickBinding(row.bind_stick, &binding);
+    }
+    /* miopan_input owns the bindings, so the save has to be told. */
+    MioPanUi::NoteSettingsChanged();
+}
+
+void ClearCell(const Row &row, int cell)
+{
+    SetCell(row, cell, nullptr);
+    MioPanRmlCommon::PlayCancel();
+}
+
+bool HasAncestorClass(Rml::Element *element, const char *name, Rml::Element **found)
+{
+    for (; element != nullptr; element = element->GetParentNode())
+    {
+        if (element->IsClassSet(name))
+        {
+            if (found != nullptr)
+            {
+                *found = element;
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+/* ---- waiting for the key, the button or the stick ------------------------ */
+
+Row *CaptureRow()
+{
+    const RowRef ref = g_opt.capture.row;
+    if (!g_opt.capture.active || ref.page < 0 || ref.page >= (int)g_opt.pages.size() ||
+        ref.row < 0 || ref.row >= (int)g_opt.pages[ref.page].rows.size())
+    {
+        return nullptr;
+    }
+    return &g_opt.pages[ref.page].rows[ref.row];
+}
+
+bool Capturing(const Row &row, int cell)
+{
+    return CaptureRow() == &row && g_opt.capture.cell == cell;
+}
+
+void BeginCapture(const Row &row, int cell)
+{
+    const auto found = g_opt.row_of.find(row.element);
+    if (found == g_opt.row_of.end())
+    {
+        return;
+    }
+    g_opt.cell = cell;
+    g_opt.capture.active = true;
+    g_opt.capture.row = found->second;
+    g_opt.capture.cell = cell;
+    g_opt.held = Held();
+    /* From here the raw events are the capture's, so nothing the pad was
+     * holding may go on repeating. */
+    MioPanRml::ForgetHeldInput();
+    MioPanRmlCommon::PlayDecide();
+}
+
+void CancelCapture()
+{
+    g_opt.capture = Capture();
+}
+
+/* The capture is over -- bound, cleared or given up -- and the press that
+ * ended it stays away from the menu until it is let go. */
+void EndCapture(int held_kind, int held_code)
+{
+    g_opt.capture = Capture();
+    g_opt.held.kind = held_kind;
+    g_opt.held.code = held_code;
+    g_opt.held.until = SDL_GetTicks() + kWheelRestMs;
+}
+
+void Bind(const Row &row, int cell, const MioPan_InputSource &src)
+{
+    SetCell(row, cell, &src);
+    MioPanRmlCommon::PlayDecide();
+}
+
+/* The pointer is on one of the prompts, which stay buttons while a cell waits:
+ * the mouse's way to give up, or to leave the cell unbound. */
+bool PointerOnPrompt()
+{
+    Rml::Element *element =
+        g_opt.context != nullptr ? g_opt.context->GetHoverElement() : nullptr;
+    return HasAncestorClass(element, "prompt", nullptr);
+}
+
+/* The way a wheel event turns, or 0 for less than half a notch -- a
+ * touchpad's drift.  The finger's direction rather than the content's, as
+ * miopan_input reads it. */
+int WheelDirection(const SDL_MouseWheelEvent &wheel)
+{
+    const float sign = wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1.0f : 1.0f;
+    const float x = wheel.x * sign;
+    const float y = wheel.y * sign;
+    if (std::fabs(y) >= std::fabs(x) && std::fabs(y) >= 0.5f)
+    {
+        return y > 0.0f ? MIOPAN_WHEEL_UP : MIOPAN_WHEEL_DOWN;
+    }
+    if (std::fabs(x) >= 0.5f)
+    {
+        return x > 0.0f ? MIOPAN_WHEEL_RIGHT : MIOPAN_WHEEL_LEFT;
+    }
+    return 0;
+}
+
+bool TakeCaptureEvent(const SDL_Event &event)
+{
+    Row *row = CaptureRow();
+    if (row == nullptr)
+    {
+        CancelCapture();
+        return false;
+    }
+    const int cell = g_opt.capture.cell;
+
+    switch (event.type)
+    {
+    case SDL_EVENT_KEY_DOWN:
+    {
+        if (event.key.repeat)
+        {
+            return true;
+        }
+        const int code = (int)event.key.scancode;
+        if (event.key.scancode == SDL_SCANCODE_BACKSPACE)
+        {
+            ClearCell(*row, cell);
+        }
+        else if (event.key.scancode == SDL_SCANCODE_ESCAPE || cell != kCellKeyboard)
+        {
+            /* Escape, or any key where a controller's input is wanted. */
+            MioPanRmlCommon::PlayCancel();
+        }
+        else
+        {
+            Bind(*row, cell, MioPan_InputSource{MIOPAN_SRC_KEY, code, 0, 0});
+        }
+        EndCapture(MIOPAN_SRC_KEY, code);
+        return true;
+    }
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    {
+        /* Any button binds, the left one too, except on the prompts.  Where a
+         * controller's input is wanted -- and for a finger -- a click is the
+         * menu's, and gives up (HandlePointer). */
+        const int button = event.button.button;
+        if (cell != kCellKeyboard || event.button.which == SDL_TOUCH_MOUSEID ||
+            (button == SDL_BUTTON_LEFT && PointerOnPrompt()))
+        {
+            return false;
+        }
+        Bind(*row, cell, MioPan_InputSource{MIOPAN_SRC_MOUSE_BUTTON, button, 0, 0});
+        EndCapture(MIOPAN_SRC_MOUSE_BUTTON, button);
+        return true;
+    }
+    case SDL_EVENT_MOUSE_WHEEL:
+    {
+        const int direction = WheelDirection(event.wheel);
+        if (cell == kCellKeyboard && direction != 0 &&
+            event.wheel.which != SDL_TOUCH_MOUSEID)
+        {
+            Bind(*row, cell,
+                 MioPan_InputSource{MIOPAN_SRC_MOUSE_WHEEL, direction, 0, 0});
+            EndCapture(MIOPAN_SRC_MOUSE_WHEEL, direction);
+        }
+        return true;
+    }
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+    {
+        const int button = event.gbutton.button;
+        /* A button is the way out of waiting for a key or a stick -- a pad
+         * user who wandered into one has no Escape. */
+        if (cell == kCellKeyboard || IsStick(*row))
+        {
+            MioPanRmlCommon::PlayCancel();
+        }
+        else
+        {
+            Bind(*row, cell, MioPan_InputSource{MIOPAN_SRC_PAD_BUTTON, button, 0, 0});
+        }
+        EndCapture(MIOPAN_SRC_PAD_BUTTON, button);
+        return true;
+    }
+    case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+    {
+        const int axis = event.gaxis.axis;
+        const int value = event.gaxis.value;
+        const bool trigger = axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER ||
+                             axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;
+        if (cell == kCellKeyboard || (IsStick(*row) && trigger) ||
+            (value > -kCaptureTravel && value < kCaptureTravel))
+        {
+            return true;
+        }
+        const int sign = value < 0 ? -1 : 1;
+        /* A stick direction takes the axis read so that the way it was pushed
+         * is this direction; the other way follows. */
+        const int dir = IsStick(*row) ? row->bind_side * sign : sign;
+        Bind(*row, cell, MioPan_InputSource{MIOPAN_SRC_PAD_AXIS, axis, dir, kAxisThreshold});
+        EndCapture(MIOPAN_SRC_PAD_AXIS, axis);
+        return true;
+    }
+    case SDL_EVENT_KEY_UP:
+    case SDL_EVENT_TEXT_INPUT:
+    case SDL_EVENT_GAMEPAD_BUTTON_UP:
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool TakeHeldEvent(const SDL_Event &event)
+{
+    Held &held = g_opt.held;
+    switch (held.kind)
+    {
+    case MIOPAN_SRC_KEY:
+        if ((event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP) &&
+            (int)event.key.scancode == held.code)
+        {
+            if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat)
+            {
+                held = Held(); /* pressed again: the menu's */
+                return false;
+            }
+            if (event.type == SDL_EVENT_KEY_UP)
+            {
+                held = Held();
+            }
+            return true;
+        }
+        break;
+    case MIOPAN_SRC_PAD_BUTTON:
+        if ((event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ||
+             event.type == SDL_EVENT_GAMEPAD_BUTTON_UP) &&
+            (int)event.gbutton.button == held.code)
+        {
+            held = Held();
+            return event.type == SDL_EVENT_GAMEPAD_BUTTON_UP;
+        }
+        break;
+    case MIOPAN_SRC_MOUSE_BUTTON:
+        if ((event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
+             event.type == SDL_EVENT_MOUSE_BUTTON_UP) &&
+            (int)event.button.button == held.code)
+        {
+            held = Held();
+            return event.type == SDL_EVENT_MOUSE_BUTTON_UP;
+        }
+        break;
+    case MIOPAN_SRC_MOUSE_WHEEL:
+        if (event.type == SDL_EVENT_MOUSE_WHEEL)
+        {
+            /* The rest of the flick would scroll the page. */
+            const Uint64 now = SDL_GetTicks();
+            if (now < held.until)
+            {
+                held.until = now + kWheelRestMs;
+                return true;
+            }
+            held = Held();
+        }
+        break;
+    case MIOPAN_SRC_PAD_AXIS:
+        if (event.type == SDL_EVENT_GAMEPAD_AXIS_MOTION &&
+            (int)event.gaxis.axis == held.code)
+        {
+            /* The motion that lets go goes through, so the menu sees the
+             * stick back in the middle. */
+            if (event.gaxis.value > -kReleaseTravel && event.gaxis.value < kReleaseTravel)
+            {
+                held = Held();
+                return false;
+            }
+            return true;
+        }
+        break;
+    default:
+        break;
+    }
+    return false;
+}
+
+/* ---- showing it ---------------------------------------------------------- */
+
+std::string WaitingText(const Row &row, int cell)
+{
+    if (cell == kCellKeyboard)
+    {
+        return "Press a key...";
+    }
+    return IsStick(row) ? "Push a stick..." : "Press a button...";
+}
+
+void RefreshBindingRow(Row &row)
+{
+    enum
+    {
+        kWaiting = 1,
+        kCurrent = 2,
+        kShared = 4,
+        kUnboundCell = 8,
+    };
+    for (int cell = 0; cell < kCellCount; cell++)
+    {
+        Rml::Element *element = row.cells[cell];
+        if (element == nullptr)
+        {
+            continue;
+        }
+        std::string rml;
+        int state = cell == g_opt.cell ? kCurrent : 0;
+        if (Capturing(row, cell))
+        {
+            rml = WaitingText(row, cell);
+            state |= kWaiting;
+        }
+        else
+        {
+            rml = CellRml(row, cell);
+            if (rml.empty())
+            {
+                rml = kUnbound;
+                state |= kUnboundCell;
+            }
+            else if (FindShared(row, cell, nullptr, nullptr))
+            {
+                state |= kShared;
+            }
+        }
+        if (rml != row.shown_cells[cell])
+        {
+            element->SetInnerRML(rml);
+            row.shown_cells[cell] = rml;
+        }
+        if (state != row.shown_cell_state[cell])
+        {
+            element->SetClass("waiting", (state & kWaiting) != 0);
+            element->SetClass("current", (state & kCurrent) != 0);
+            element->SetClass("shared", (state & kShared) != 0);
+            element->SetClass("unbound", (state & kUnboundCell) != 0);
+            row.shown_cell_state[cell] = state;
+        }
+    }
+}
+
+std::string LowerFirst(std::string text)
+{
+    if (!text.empty() && text[0] >= 'A' && text[0] <= 'Z')
+    {
+        text[0] = (char)(text[0] - 'A' + 'a');
+    }
+    return text;
+}
+
+/* Sentences that come and go are on lines of their own (HelpRml). */
+std::string BindingHelp(const Row &row)
+{
+    if (Capturing(row, kCellKeyboard))
+    {
+        return "Press the key or mouse button, or turn the wheel, for " +
+               row.full_label +
+               ". Escape gives up; Backspace leaves it unbound.";
+    }
+    if (Capturing(row, kCellController))
+    {
+        if (IsStick(row))
+        {
+            return "Push a stick the way that should be " + LowerFirst(row.full_label) +
+                   "; the other way follows. A button or a key gives up; "
+                   "Backspace leaves it unbound.";
+        }
+        return "Press the button, or pull the trigger, for " + row.full_label +
+               ". A key gives up; Backspace leaves it unbound.";
+    }
+
+    std::string text = IsStick(row)
+                           ? "What pushes the game's " + LowerFirst(row.full_label) + "."
+                           : "What presses the game's " + row.full_label + ".";
+    if (IsStick(row) && g_opt.cell == kCellController)
+    {
+        text += "\nThe stick's other way follows it.";
+    }
+    std::string source;
+    std::string other;
+    if (FindShared(row, g_opt.cell, &source, &other))
+    {
+        text += "\n" + source + " is bound to " + other + " as well; both fire.";
+    }
+    return text;
+}
+
+/* ---- the page ------------------------------------------------------------ */
+
+/* A section's heading, naming the cells under it. */
+Row Columns(const char *label)
+{
+    Row row = Heading(label);
+    row.names = {"Keyboard / mouse", "Controller"};
+    return row;
+}
+
+Row ButtonRow(const char *label, int button)
+{
+    Row row;
+    row.kind = RowKind::Binding;
+    row.label = label;
+    row.full_label = kButtonNames[button];
+    row.bind_button = button;
+    return row;
+}
+
+Row StickRow(const char *label, const char *full_label, int stick, int side)
+{
+    Row row;
+    row.kind = RowKind::Binding;
+    row.label = label;
+    row.full_label = full_label;
+    row.bind_stick = stick;
+    row.bind_side = side;
+    return row;
+}
+
+/* The ramp of a stick's keys, X and Y alike (`stick` is its X). */
+Row KeyRampRow(int stick, const char *help)
+{
+    Row row = Slider(
+        "Key ramp", Fixed(help), 1.0f, (float)kMaxRampFrames, 1.0f,
+        [stick] {
+            MioPan_InputStickBinding binding;
+            return MioPan_InputGetStickBinding(stick, &binding)
+                       ? (float)binding.ramp_frames
+                       : 1.0f;
+        },
+        [stick](float value) {
+            const int frames = std::clamp((int)std::lround(value), 1, kMaxRampFrames);
+            for (int axis : {stick, stick + 1})
+            {
+                MioPan_InputStickBinding binding;
+                if (MioPan_InputGetStickBinding(axis, &binding))
+                {
+                    binding.ramp_frames = frames;
+                    MioPan_InputSetStickBinding(axis, &binding);
+                }
+            }
+        },
+        [](float value) {
+            return value <= 1.0f ? std::string("Instant")
+                                 : Printf("%.0f frames", (double)value);
+        });
+    row.input_setting = true;
+    return row;
+}
+
+/* Automatic, then every pad SDL sees, then a chosen one that is not plugged
+ * in -- remembered all the same, and played with once it is. */
+struct PadEntry
+{
+    std::string name;
+    std::string guid;
+};
+
+std::vector<PadEntry> PadEntries()
+{
+    std::vector<PadEntry> entries = {{"Automatic", ""}};
+    const char *preferred = MioPan_InputGetPreferredGamepad();
+    bool preferred_seen = preferred == nullptr || preferred[0] == '\0';
+    const int count = MioPan_InputGetGamepadCount();
+    for (int i = 0; i < count; i++)
+    {
+        char name[128];
+        char guid[MIOPAN_GAMEPAD_GUID_LEN];
+        if (!MioPan_InputGetGamepadInfo(i, name, sizeof(name), guid, sizeof(guid)))
+        {
+            continue;
+        }
+        entries.push_back({name, guid});
+        if (!preferred_seen && SDL_strcasecmp(guid, preferred) == 0)
+        {
+            preferred_seen = true;
+        }
+    }
+    if (!preferred_seen)
+    {
+        entries.push_back({"Chosen (not connected)", preferred});
+    }
+    return entries;
+}
+
+std::string ControllerHelp()
+{
+    std::string text = "Which controller plays when more than one is connected. "
+                       "A chosen one is remembered, and played with whenever it "
+                       "is plugged in.\n";
+    char name[128];
+    char guid[MIOPAN_GAMEPAD_GUID_LEN];
+    if (MioPan_InputGetActiveGamepad(name, sizeof(name), guid, sizeof(guid)))
+    {
+        text += std::string("Playing with ") + name + ".";
+    }
+    else
+    {
+        text += "No controller is connected.";
+    }
+    return text;
+}
+
+Row ControllerRow()
+{
+    Row row = Choice(
+        "Controller", ControllerHelp, {},
+        [] {
+            const char *preferred = MioPan_InputGetPreferredGamepad();
+            if (preferred == nullptr || preferred[0] == '\0')
+            {
+                return 0;
+            }
+            const std::vector<PadEntry> entries = PadEntries();
+            for (int i = 1; i < (int)entries.size(); i++)
+            {
+                if (SDL_strcasecmp(entries[i].guid.c_str(), preferred) == 0)
+                {
+                    return i;
+                }
+            }
+            return 0;
+        },
+        [](int index) {
+            const std::vector<PadEntry> entries = PadEntries();
+            MioPan_InputSetPreferredGamepad(
+                index > 0 && index < (int)entries.size() ? entries[index].guid.c_str()
+                                                         : nullptr);
+        });
+    row.count_of = [] { return (int)PadEntries().size(); };
+    row.name_of = [](int index) {
+        const std::vector<PadEntry> entries = PadEntries();
+        return index >= 0 && index < (int)entries.size() ? entries[index].name
+                                                         : std::string();
+    };
+    row.input_setting = true;
+    return row;
+}
+
+Page BindingsPage()
+{
+    Page page{"bindings", "Bindings", {}};
+    std::vector<Row> &rows = page.rows;
+
+    rows.push_back(ControllerRow());
+
+    /* The face buttons first, then the shoulders, the stick clicks and the
+     * two in the middle. */
+    rows.push_back(Columns("Buttons"));
+    static const int kButtons[] = {5, 7, 6, 4, 8, 10, 9, 11, 14, 15, 12, 13};
+    for (int button : kButtons)
+    {
+        rows.push_back(ButtonRow(kButtonNames[button], button));
+    }
+
+    rows.push_back(Columns("D-pad"));
+    rows.push_back(ButtonRow("Up", 0));
+    rows.push_back(ButtonRow("Down", 1));
+    rows.push_back(ButtonRow("Left", 2));
+    rows.push_back(ButtonRow("Right", 3));
+
+    /* miopan_input's sticks: 0 / 1 the left's X / Y, 2 / 3 the right's. */
+    rows.push_back(Columns("Left stick"));
+    rows.push_back(StickRow("Up", "Left stick up", 1, -1));
+    rows.push_back(StickRow("Down", "Left stick down", 1, 1));
+    rows.push_back(StickRow("Left", "Left stick left", 0, -1));
+    rows.push_back(StickRow("Right", "Left stick right", 0, 1));
+    rows.push_back(KeyRampRow(
+        0, "How long a held key takes to push the left stick all the way. "
+           "Instant is what walking wants."));
+
+    rows.push_back(Columns("Right stick"));
+    rows.push_back(StickRow("Up", "Right stick up", 3, -1));
+    rows.push_back(StickRow("Down", "Right stick down", 3, 1));
+    rows.push_back(StickRow("Left", "Right stick left", 2, -1));
+    rows.push_back(StickRow("Right", "Right stick right", 2, 1));
+    rows.push_back(KeyRampRow(
+        2, "How long a held key takes to push the right stick all the way, so "
+           "aiming from the keyboard can be steered rather than all or "
+           "nothing."));
+
+    rows.push_back(Heading(""));
     rows.push_back(When(
-        InputAction("Reset all bindings",
-                    Fixed("Every key, mouse button and controller button back "
-                          "to the defaults. F1 opens the overlay to rebind "
-                          "them one by one."),
-                    "Reset", [] {
-                        g_opt.confirm.Open(
-                            "Reset every binding to its default?", "", [] {
-                                MioPan_InputResetBindings();
-                                MioPanUi::NoteSettingsChanged();
-                            });
-                    }),
+        Action("Reset all bindings",
+               Fixed("Every key, mouse button and controller binding above "
+                     "back to its default. The controller chosen stays "
+                     "chosen."),
+               "Reset", [] {
+                   g_opt.confirm.Open("Reset every binding to its default?", "",
+                                      [] {
+                                          MioPan_InputResetBindings();
+                                          MioPanUi::NoteSettingsChanged();
+                                      });
+               }),
         [] { return MioPan_InputBindingsAreDefault() == 0; }));
     return page;
 }
@@ -1465,10 +2538,29 @@ std::string RowRml(const Row &row, int page, int index)
 {
     using MioPanRmlCommon::Escape;
     const std::string id = RowId(page, index);
+    if (row.kind == RowKind::Heading && !row.names.empty())
+    {
+        std::string rml = "<div class=\"heading columns\" id=\"" + id +
+                          "\"><span class=\"heading-label\">" + Escape(row.label) +
+                          "</span><span class=\"column-titles\">";
+        for (const std::string &name : row.names)
+        {
+            rml += "<span class=\"column\">" + Escape(name) + "</span>";
+        }
+        return rml + "</span></div>";
+    }
     if (row.kind == RowKind::Heading)
     {
         return "<div class=\"heading\" id=\"" + id + "\">" + Escape(row.label) +
                "</div>";
+    }
+    if (row.kind == RowKind::Binding)
+    {
+        return "<div class=\"row selectable binding\" id=\"" + id +
+               "\"><span class=\"row-label\">" + Escape(row.label) +
+               "</span><span class=\"row-value\"><span class=\"cell keyboard\" id=\"" +
+               id + "-cell0\"></span><span class=\"cell controller\" id=\"" + id +
+               "-cell1\"></span></span></div>";
     }
 
     const char *kind = row.kind == RowKind::Choice   ? "choice"
@@ -1511,6 +2603,7 @@ void BuildPages()
     g_opt.pages.push_back(GraphicsPage());
     g_opt.pages.push_back(AudioPage());
     g_opt.pages.push_back(ControlsPage());
+    g_opt.pages.push_back(BindingsPage());
     g_opt.pages.push_back(SpecialPage());
 
     using MioPanRmlCommon::Escape;
@@ -1550,6 +2643,13 @@ void BuildPages()
             row.shown_value.clear();
             row.shown_fill = -1.0f;
             row.shown_enabled = -1;
+            for (int cell = 0; cell < kCellCount; cell++)
+            {
+                row.cells[cell] = g_opt.document->GetElementById(
+                    id + "-cell" + std::to_string(cell));
+                row.shown_cells[cell].clear();
+                row.shown_cell_state[cell] = -1;
+            }
             if (row.element != nullptr)
             {
                 g_opt.row_of[row.element] = {p, r};
@@ -1610,6 +2710,17 @@ void Adjust(Row &row, int direction)
     {
         return;
     }
+    if (row.kind == RowKind::Binding)
+    {
+        /* Left and right go between the keyboard and the controller. */
+        const int cell = std::clamp(g_opt.cell + direction, 0, kCellCount - 1);
+        if (cell != g_opt.cell)
+        {
+            g_opt.cell = cell;
+            MioPanRmlCommon::PlayCursor();
+        }
+        return;
+    }
     if (row.kind == RowKind::Choice)
     {
         const int count = row.Count();
@@ -1654,6 +2765,10 @@ void Activate(Row &row)
     {
         Adjust(row, 1);
     }
+    else if (row.kind == RowKind::Binding)
+    {
+        BeginCapture(row, g_opt.cell);
+    }
     else if (row.kind == RowKind::Action)
     {
         MioPanRmlCommon::PlayDecide();
@@ -1688,6 +2803,11 @@ void RefreshRow(Row &row)
     {
         row.element->SetClass("disabled", enabled == 0);
         row.shown_enabled = enabled;
+    }
+    if (row.kind == RowKind::Binding)
+    {
+        RefreshBindingRow(row);
+        return;
     }
     const std::string text = ValueText(row);
     if (row.value != nullptr && text != row.shown_value)
@@ -1798,6 +2918,7 @@ void ShowPage(int index, bool sound)
     }
     g_opt.page = index;
     Page &page = CurrentPage();
+    RefreshBindingState();
     for (Row &row : page.rows)
     {
         RefreshRow(row);
@@ -1834,10 +2955,31 @@ void HandleKey(Rml::Event &event)
         event.StopPropagation();
         return;
     }
+    if (g_opt.capture.active)
+    {
+        /* The keyboard and the pad go to the capture (TakeEvent), so what
+         * reaches here is a right click's Escape while a controller's input
+         * is wanted. */
+        if (key == Rml::Input::KI_ESCAPE)
+        {
+            CancelCapture();
+            MioPanRmlCommon::PlayCancel();
+        }
+        event.StopPropagation();
+        return;
+    }
 
     Row *row = SelectedRow();
     switch (key)
     {
+    /* Delete, Backspace or Square: a binding cell left unbound. */
+    case Rml::Input::KI_DELETE:
+    case Rml::Input::KI_BACK:
+        if (row != nullptr && row->kind == RowKind::Binding)
+        {
+            ClearCell(*row, g_opt.cell);
+        }
+        break;
     case Rml::Input::KI_UP: MoveCursor(-1); break;
     case Rml::Input::KI_DOWN: MoveCursor(1); break;
     case Rml::Input::KI_LEFT:
@@ -1896,22 +3038,6 @@ Row *RowAt(Rml::Element *element, RowRef *ref_out)
     return nullptr;
 }
 
-bool HasAncestorClass(Rml::Element *element, const char *name, Rml::Element **found)
-{
-    for (; element != nullptr; element = element->GetParentNode())
-    {
-        if (element->IsClassSet(name))
-        {
-            if (found != nullptr)
-            {
-                *found = element;
-            }
-            return true;
-        }
-    }
-    return false;
-}
-
 void DragTo(Row &row, float mouse_x)
 {
     if (row.track == nullptr)
@@ -1949,16 +3075,44 @@ void HandlePointer(Rml::Event &event)
     {
         return;
     }
+    Rml::Element *tagged = nullptr;
+    if (g_opt.capture.active)
+    {
+        /* The clicks the capture did not take (TakeCaptureEvent) give up
+         * waiting -- on the prompt that says so, leaving the cell unbound. */
+        if (event == Rml::EventId::Click)
+        {
+            Row *waiting = CaptureRow();
+            if (waiting != nullptr && HasAncestorClass(target, "prompt", &tagged) &&
+                tagged->GetId() == "prompt-clear")
+            {
+                ClearCell(*waiting, g_opt.capture.cell);
+            }
+            else
+            {
+                MioPanRmlCommon::PlayCancel();
+            }
+            CancelCapture();
+        }
+        return;
+    }
 
     RowRef ref{-1, -1};
     Row *row = RowAt(target, &ref);
     if (event == Rml::EventId::Mouseover)
     {
         if (MioPanRml::PointerActive() && row != nullptr &&
-            ref.page == g_opt.page && row->Selectable() &&
-            ref.row != CurrentPage().selected)
+            ref.page == g_opt.page && row->Selectable())
         {
-            Select(ref.row, false);
+            if (ref.row != CurrentPage().selected)
+            {
+                Select(ref.row, false);
+            }
+            if (row->kind == RowKind::Binding && HasAncestorClass(target, "cell", &tagged))
+            {
+                g_opt.cell = tagged->IsClassSet("controller") ? kCellController
+                                                             : kCellKeyboard;
+            }
         }
         return;
     }
@@ -1974,7 +3128,6 @@ void HandlePointer(Rml::Event &event)
     }
 
     /* Click. */
-    Rml::Element *tagged = nullptr;
     if (HasAncestorClass(target, "tab", &tagged))
     {
         const int index = std::atoi(tagged->GetId().c_str() + 4);
@@ -1999,10 +3152,33 @@ void HandlePointer(Rml::Event &event)
         {
             ShowPage(g_opt.page + 1, true);
         }
+        else if (id == "prompt-clear")
+        {
+            if (Row *selected = SelectedRow();
+                selected != nullptr && selected->kind == RowKind::Binding)
+            {
+                ClearCell(*selected, g_opt.cell);
+            }
+        }
         return;
     }
     if (row == nullptr || ref.page != g_opt.page)
     {
+        return;
+    }
+    if (row->kind == RowKind::Binding)
+    {
+        /* A cell clicked waits for its key or button; the name beside them
+         * only takes the cursor. */
+        if (HasAncestorClass(target, "cell", &tagged))
+        {
+            if (ref.row != CurrentPage().selected)
+            {
+                Select(ref.row, false);
+            }
+            BeginCapture(*row, tagged->IsClassSet("controller") ? kCellController
+                                                                : kCellKeyboard);
+        }
         return;
     }
     if (HasAncestorClass(target, "arrow", &tagged))
@@ -2031,24 +3207,47 @@ void Listener::ProcessEvent(Rml::Event &event)
     }
 }
 
+/* The help line as RML.  Each of its lines is a run of its own, side by side:
+ * the language files hold whole sentences, so one that comes and goes has to
+ * be looked up apart from the one before it. */
+std::string HelpRml(const std::string &help)
+{
+    std::string rml;
+    for (size_t at = 0; at <= help.size();)
+    {
+        const size_t end = std::min(help.find('\n', at), help.size());
+        if (end > at)
+        {
+            /* The space goes inside: RmlUi drops one between two elements. */
+            rml += (rml.empty() ? "<span>" : "<span> ") +
+                   MioPanRmlCommon::Escape(help.substr(at, end - at)) + "</span>";
+        }
+        at = end + 1;
+    }
+    return rml;
+}
+
 void RefreshHelpAndPrompts()
 {
     std::string help;
+    const Row *selected = SelectedRow();
     if (g_opt.confirm.IsOpen())
     {
         help.clear();
     }
-    else if (const Row *row = SelectedRow())
+    else if (const Row *row = selected)
     {
-        help = row->help ? row->help() : "";
+        help = row->kind == RowKind::Binding ? BindingHelp(*row)
+               : row->help                   ? row->help()
+                                             : "";
         if (!row->IsEnabled() && !help.empty())
         {
-            help += " (Not available with the current settings.)";
+            help += "\n(Not available with the current settings.)";
         }
     }
     if (help != g_opt.shown_help && g_opt.help != nullptr)
     {
-        g_opt.help->SetInnerRML(MioPanRmlCommon::Escape(help));
+        g_opt.help->SetInnerRML(HelpRml(help));
         g_opt.shown_help = help;
     }
 
@@ -2058,7 +3257,34 @@ void RefreshHelpAndPrompts()
         {"Enter", SDL_GAMEPAD_BUTTON_SOUTH, "Select", nullptr},
         {"Esc", SDL_GAMEPAD_BUTTON_NORTH, "Back", "prompt-back"},
     };
-    std::string prompts = MioPanRmlCommon::PromptsRml(kPrompts, 3);
+    static const MioPanRmlCommon::Prompt kBindingPrompts[] = {
+        {"Q / E", SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, "Section", "prompt-next",
+         SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER},
+        {"Enter", SDL_GAMEPAD_BUTTON_SOUTH, "Change", nullptr},
+        {"Del", SDL_GAMEPAD_BUTTON_WEST, "Clear", "prompt-clear"},
+        {"Esc", SDL_GAMEPAD_BUTTON_NORTH, "Back", "prompt-back"},
+    };
+    /* While a cell waits every button is a binding, so these are the
+     * keyboard's even for the pad. */
+    static const MioPanRmlCommon::Prompt kCapturePrompts[] = {
+        {"Backspace", SDL_GAMEPAD_BUTTON_INVALID, "Unbind", "prompt-clear",
+         SDL_GAMEPAD_BUTTON_INVALID, "Backspace"},
+        {"Esc", SDL_GAMEPAD_BUTTON_INVALID, "Cancel", "prompt-cancel",
+         SDL_GAMEPAD_BUTTON_INVALID, "Esc"},
+    };
+    std::string prompts;
+    if (g_opt.capture.active)
+    {
+        prompts = MioPanRmlCommon::PromptsRml(kCapturePrompts, 2);
+    }
+    else if (selected != nullptr && selected->kind == RowKind::Binding)
+    {
+        prompts = MioPanRmlCommon::PromptsRml(kBindingPrompts, 4);
+    }
+    else
+    {
+        prompts = MioPanRmlCommon::PromptsRml(kPrompts, 3);
+    }
     if (prompts != g_opt.shown_prompts && g_opt.prompts != nullptr)
     {
         g_opt.prompts->SetInnerRML(prompts);
@@ -2135,6 +3361,7 @@ void Frame()
     /* Every frame, because a setting can move under the screen -- Alt+Enter,
      * the overlay -- and one that enables another greys or frees it. */
     Page &page = CurrentPage();
+    RefreshBindingState();
     for (Row &row : page.rows)
     {
         RefreshRow(row);
@@ -2145,6 +3372,15 @@ void Frame()
         Select(next >= 0 ? next : NextSelectable(page, page.selected, -1), true);
     }
     RefreshHelpAndPrompts();
+}
+
+bool TakeEvent(const SDL_Event &event)
+{
+    if (!g_opt.open || g_opt.hidden)
+    {
+        return false;
+    }
+    return g_opt.capture.active ? TakeCaptureEvent(event) : TakeHeldEvent(event);
 }
 }
 
@@ -2160,6 +3396,8 @@ int MioPan_RmlOptionsOpen(int from)
     g_opt.request = MIOPAN_RML_OPTIONS_REQ_NONE;
     g_opt.hidden = false;
     g_opt.dragging = {-1, -1};
+    g_opt.capture = Capture();
+    g_opt.held = Held();
     g_opt.shown_help.clear();
     g_opt.shown_prompts.clear();
     g_opt.confirm.Close();
@@ -2184,6 +3422,8 @@ void MioPan_RmlOptionsClose(void)
     g_opt.open = false;
     g_opt.hidden = false;
     g_opt.dragging = {-1, -1};
+    g_opt.capture = Capture();
+    g_opt.held = Held();
 }
 
 int MioPan_RmlOptionsIsOpen(void)

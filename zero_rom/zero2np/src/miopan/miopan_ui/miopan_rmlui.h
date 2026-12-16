@@ -35,7 +35,10 @@ class Context;
  * lands in the game while everything else answers at once.  The
  * pad arrives as keys: the d-pad and left stick as the arrows (repeating while
  * held), Cross as Enter, Triangle / Circle / START as Escape, L1 / R1 as Page
- * Up / Page Down and SELECT as Tab.
+ * Up / Page Down, Square as Delete and SELECT as Tab.  A screen that is
+ * waiting for a binding takes the raw events first instead
+ * (MioPanRmlOptions::TakeEvent), so the press it is waiting for is the press
+ * itself and not the key it would have been.
  *
  * Drawing follows MioPanUi's overlay.  Frame() runs RmlUi on the game thread
  * and records what it drew into a frame list; display-rate smoothing presents
@@ -71,6 +74,12 @@ bool UsingPad();
 const char *PadButtonName(SDL_GamepadButton button);
 /* The two triggers' names, as one prompt shows them: L2 / R2 or LT / RT. */
 const char *PadTriggersName();
+/* The type of the pad those names are for, or SDL_GAMEPAD_TYPE_UNKNOWN with
+ * no pad open -- the game's own DUALSHOCK then. */
+SDL_GamepadType PadType();
+/* Forget the directions and triggers the pad and the stick are holding down,
+ * so nothing repeats: for a screen about to take the raw events itself. */
+void ForgetHeldInput();
 /* Whether the mouse was the last thing the player used.  RmlUi re-runs hover
  * whenever content moves under a resting pointer -- a list scrolled by the
  * pad, a screen opening where the pointer happens to be -- so a screen lets

@@ -6,13 +6,15 @@
  * settings on one page, in place of outgame/option.c's screen.
  *
  * Sections run across the top -- Game, Display, Graphics, Audio, Controls,
- * and Special for what the port adds to the game itself (the Xbox Director's
- * Cut import, miopan_xbox_assets.h) -- and each is a column of rows: a choice (left / right steps it), a slider
- * (left / right moves it, the mouse can drag it) or an action.  Up / down move
- * the cursor, L1 / R1 (Q / E, Page Up / Down) change section, Triangle or
- * Escape backs out.  The mouse does all of it too: hover moves the cursor,
- * the arrows and the slider take clicks, the sections and the prompts are
- * buttons.
+ * Bindings, and Special for what the port adds to the game itself (the Xbox
+ * Director's Cut import, miopan_xbox_assets.h) -- and each is a column of rows:
+ * a choice (left / right steps it), a slider (left / right moves it, the mouse
+ * can drag it), an action, or a binding (left / right pick its keyboard and
+ * mouse cell or its controller cell, Enter waits for the new key or button,
+ * Delete / Square clears it).  Up / down move the cursor, L1 / R1 (Q / E, Page
+ * Up / Down) change section, Triangle or Escape backs out.  The mouse does all
+ * of it too: hover moves the cursor, the arrows, the slider and the cells take
+ * clicks, the sections and the prompts are buttons.
  *
  * Everything applies the moment it changes.  The port's settings save
  * themselves to miopan.ini as they do from the overlay; the game's own are
@@ -55,6 +57,8 @@ void MioPan_RmlOptionsSetHidden(int hidden);
 #ifdef __cplusplus
 }
 
+#include <SDL3/SDL_events.h>
+
 namespace Rml
 {
 class Context;
@@ -67,6 +71,10 @@ namespace MioPanRmlOptions
 bool Init(Rml::Context *context);
 void Shutdown();
 void Frame();
+/* Every event, while the UI has the controls and before the backend makes
+ * keys of it: true when a binding being chosen took it -- the key, button or
+ * stick it was waiting for, or the press that chose it, until let go. */
+bool TakeEvent(const SDL_Event &event);
 }
 #endif
 

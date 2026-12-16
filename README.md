@@ -45,6 +45,8 @@ Press **F1**, or **L3 + R1** on a controller, to open the menu bar. It holds the
 port's own settings (display, graphics, audio, controls) and the PS2 save
 transfer.
 
+The keyboard, mouse and controller can be rebound under **Options > Bindings**.
+
 # Game files
 MioPan does not include any game data. You must provide your own copy of the
 game: a disc image (`.iso`), or `IMG_BD.BIN` from the disc. It **must** be the

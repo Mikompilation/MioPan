@@ -838,8 +838,8 @@ Rml::Input::KeyIdentifier ToRmlKey(SDL_Keycode key)
 /* The pad's buttons as keys, on the game's own terms: Cross confirms, and
  * Triangle -- FF2's back button -- Circle and START all back out, START
  * because it is what closes the pause screen.  L1 / R1 page between sections
- * and SELECT is Tab, the keyboard's SELECT.  The d-pad is navigation and goes
- * through SetNavHeld() instead. */
+ * and SELECT is Tab, the keyboard's SELECT.  Square is Delete, which clears a
+ * binding.  The d-pad is navigation and goes through SetNavHeld() instead. */
 Rml::Input::KeyIdentifier PadKey(Uint8 button)
 {
     using namespace Rml::Input;
@@ -849,6 +849,7 @@ Rml::Input::KeyIdentifier PadKey(Uint8 button)
     case SDL_GAMEPAD_BUTTON_EAST:
     case SDL_GAMEPAD_BUTTON_NORTH:
     case SDL_GAMEPAD_BUTTON_START: return KI_ESCAPE;
+    case SDL_GAMEPAD_BUTTON_WEST: return KI_DELETE;
     case SDL_GAMEPAD_BUTTON_BACK: return KI_TAB;
     case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: return KI_PRIOR;
     case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return KI_NEXT;
@@ -938,6 +939,43 @@ void ClearNavigation()
     }
     g_rml.stick_x = 0.0f;
     g_rml.stick_y = 0.0f;
+}
+
+/* Which device an event the UI took for itself came from, as DispatchEvent()
+ * notes it for the events it passes on. */
+void NoteDevice(const SDL_Event &event)
+{
+    if (event.type == SDL_EVENT_KEY_DOWN)
+    {
+        g_rml.using_pad = false;
+        g_rml.using_mouse = false;
+    }
+    else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN)
+    {
+        g_rml.using_pad = false;
+        g_rml.using_mouse = true;
+    }
+    else if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ||
+             (event.type == SDL_EVENT_GAMEPAD_AXIS_MOTION &&
+              SDL_fabsf((float)event.gaxis.value / 32767.0f) > kStickPress))
+    {
+        g_rml.using_pad = true;
+        g_rml.using_mouse = false;
+    }
+}
+
+/* The first pad that is open, or null. */
+SDL_Gamepad *OpenPad()
+{
+    SDL_Gamepad *pad = nullptr;
+    int count = 0;
+    SDL_JoystickID *pads = SDL_GetGamepads(&count);
+    for (int i = 0; pads != nullptr && i < count && pad == nullptr; i++)
+    {
+        pad = SDL_GetGamepadFromID(pads[i]);
+    }
+    SDL_free(pads);
+    return pad;
 }
 
 /* A held Enter must not click again and again. */
@@ -1304,7 +1342,16 @@ void ProcessEvent(const SDL_Event *event)
     }
     if (WantsInput() && !MioPanUi::CapturesEvent(*event))
     {
-        DispatchEvent(*event);
+        /* A binding being chosen takes the press as it is, before it turns
+         * into a key. */
+        if (MioPanRmlOptions::TakeEvent(*event))
+        {
+            NoteDevice(*event);
+        }
+        else
+        {
+            DispatchEvent(*event);
+        }
     }
     UpdateControlHold();
 }
@@ -1392,15 +1439,7 @@ const char *PadButtonName(SDL_GamepadButton button)
 {
     /* The opened pad's own lettering when there is one; the game's DUALSHOCK
      * names otherwise. */
-    SDL_Gamepad *pad = nullptr;
-    int count = 0;
-    SDL_JoystickID *pads = SDL_GetGamepads(&count);
-    for (int i = 0; pads != nullptr && i < count && pad == nullptr; i++)
-    {
-        pad = SDL_GetGamepadFromID(pads[i]);
-    }
-    SDL_free(pads);
-
+    SDL_Gamepad *pad = OpenPad();
     bool playstation = true;
     if (pad != nullptr)
     {
@@ -1440,14 +1479,7 @@ const char *PadButtonName(SDL_GamepadButton button)
 
 const char *PadTriggersName()
 {
-    SDL_Gamepad *pad = nullptr;
-    int count = 0;
-    SDL_JoystickID *pads = SDL_GetGamepads(&count);
-    for (int i = 0; pads != nullptr && i < count && pad == nullptr; i++)
-    {
-        pad = SDL_GetGamepadFromID(pads[i]);
-    }
-    SDL_free(pads);
+    SDL_Gamepad *pad = OpenPad();
     if (pad != nullptr)
     {
         const SDL_GamepadType type = SDL_GetGamepadType(pad);
@@ -1458,6 +1490,19 @@ const char *PadTriggersName()
         }
     }
     return "L2 / R2";
+}
+
+SDL_GamepadType PadType()
+{
+    SDL_Gamepad *pad = OpenPad();
+    return pad != nullptr ? SDL_GetGamepadType(pad) : SDL_GAMEPAD_TYPE_UNKNOWN;
+}
+
+void ForgetHeldInput()
+{
+    ClearNavigation();
+    g_rml.trigger_held[0] = false;
+    g_rml.trigger_held[1] = false;
 }
 
 Rml::Context *GetContext()

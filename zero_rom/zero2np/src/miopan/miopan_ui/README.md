@@ -24,7 +24,11 @@ of its own that loads its document and handles its events:
   rest it cannot use anything of the game's.
 - `miopan_rml_options.cpp` -- the options screen, the game's own options and
   the port's settings; replaces the title's Options and opens from the pause
-  screen.
+  screen. Its Bindings section rebinds `miopan_input`'s buttons and stick
+  directions as the overlay's Settings > Controls window does, a keyboard /
+  mouse cell and a controller cell per row; a cell waiting for its key or
+  button takes the raw SDL events (`MioPanRmlOptions::TakeEvent`) before the
+  backend turns them into keys.
 - `miopan_rml_pause.cpp` -- the in-game pause screen: Continue, Options,
   Return to Title.
 - `miopan_rml_title.cpp` -- the title screen: PRESS START, then the menu as

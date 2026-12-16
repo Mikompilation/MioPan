@@ -6,6 +6,12 @@ msgstr ""
 msgid "%.0f nits"
 msgstr "%.0f nits"
 
+msgid "%d frames"
+msgstr "%d Bilder"
+
+msgid "%s is bound to %s as well; both fire."
+msgstr "%s ist auch mit %s belegt; beide lösen aus."
+
 msgid "(Not available with the current settings.)"
 msgstr "(Mit den aktuellen Einstellungen nicht verfügbar.)"
 
@@ -63,8 +69,14 @@ msgstr "Auto"
 msgid "Auto fills the window and shows more of the world at the sides. Original keeps the PS2's 640x448 framing."
 msgstr "Auto füllt das Fenster und erweitert die Seiten. Original behält den PS2-Bildausschnitt von 640×448."
 
+msgid "Automatic"
+msgstr "Automatisch"
+
 msgid "Back"
 msgstr "Zurück"
+
+msgid "Backspace"
+msgstr "Rücktaste"
 
 msgid "Bilinear filtering on text, sprites and effects. Off samples them as the PS2 did."
 msgstr "Bilineare Filterung für Text, Sprites und Effekte. Aus verwendet die PS2-Abtastung."
@@ -90,8 +102,14 @@ msgstr "Zusätzliche Kostüme (TYPE I bis N) und Accessoires aus deiner Xbox-Fas
 msgid "Browse"
 msgstr "Durchsuchen"
 
+msgid "Button %d"
+msgstr "Taste %d"
+
 msgid "Button layout"
 msgstr "Tastenbelegung"
+
+msgid "Buttons"
+msgstr "Tasten"
 
 msgid "Camera"
 msgstr "Kamera"
@@ -101,6 +119,9 @@ msgstr "Kamerabezogen"
 
 msgid "Camera-relative: Mio heads where you push, as the camera sees it. Tank: left and right turn her and up walks forward."
 msgstr "Kamerabezogen: Mio läuft in die gedrückte Bildschirmrichtung. Panzersteuerung: links/rechts drehen, oben bewegt vorwärts."
+
+msgid "Cancel"
+msgstr "Abbrechen"
 
 msgid "Captions under the spoken lines of the movies."
 msgstr "Untertitel für die gesprochenen Zeilen der Videos."
@@ -126,8 +147,14 @@ msgstr "SPIELDATEI WÄHLEN"
 msgid "Choosing..."
 msgstr "Auswahl..."
 
+msgid "Chosen (not connected)"
+msgstr "Gewählt (nicht verbunden)"
+
 msgid "Circle"
 msgstr "Kreis"
+
+msgid "Clear"
+msgstr "Löschen"
 
 msgid "Cleared"
 msgstr "Abgeschlossen"
@@ -140,6 +167,9 @@ msgstr "FORTSETZEN"
 
 msgid "Contrast"
 msgstr "Kontrast"
+
+msgid "Controller"
+msgstr "Controller"
 
 msgid "Controls"
 msgstr "Steuerung"
@@ -162,14 +192,32 @@ msgstr "Benutzerdefiniert"
 msgid "Custom ratio"
 msgstr "Eigenes Seitenverhältnis"
 
+msgid "D-pad"
+msgstr "Steuerkreuz"
+
+msgid "D-pad down"
+msgstr "Steuerkreuz unten"
+
+msgid "D-pad left"
+msgstr "Steuerkreuz links"
+
+msgid "D-pad right"
+msgstr "Steuerkreuz rechts"
+
 msgid "D-pad steering"
 msgstr "Steuerkreuz-Bewegung"
+
+msgid "D-pad up"
+msgstr "Steuerkreuz oben"
 
 msgid "Darken"
 msgstr "Abdunklung"
 
 msgid "Debug Menu"
 msgstr "Debug-Menü"
+
+msgid "Del"
+msgstr "Entf"
 
 msgid "Delete this photo?"
 msgstr "Dieses Foto löschen?"
@@ -182,6 +230,9 @@ msgstr "Disc-Image"
 
 msgid "Display"
 msgstr "Anzeige"
+
+msgid "Down"
+msgstr "Unten"
 
 msgid "Easy"
 msgstr "Leicht"
@@ -198,8 +249,11 @@ msgstr "Ausrüsten"
 msgid "Esc"
 msgstr "Esc"
 
-msgid "Every key, mouse button and controller button back to the defaults. F1 opens the overlay to rebind them one by one."
-msgstr "Alle Tasten sowie Maus- und Controllerknöpfe zurücksetzen. F1 öffnet die Einzelbelegung."
+msgid "Escape"
+msgstr "Esc"
+
+msgid "Every key, mouse button and controller binding above back to its default. The controller chosen stays chosen."
+msgstr "Alle Belegungen oben zurücksetzen: Tasten, Maus und Controller. Der gewählte Controller bleibt gewählt."
 
 msgid "Everything, movies included, on top of the game's own Volume on the Game page."
 msgstr "Gesamtpegel einschließlich Videos, zusätzlich zur Lautstärke auf der Spielseite."
@@ -336,6 +390,12 @@ msgstr "Wie weit eine Bewegung die Ansicht dreht."
 msgid "How far out of focus the surround falls."
 msgstr "Stärke der Unschärfe am Rand."
 
+msgid "How long a held key takes to push the left stick all the way. Instant is what walking wants."
+msgstr "Wie lange eine gehaltene Taste braucht, um den linken Stick ganz auszulenken. Zum Gehen ist Sofort richtig."
+
+msgid "How long a held key takes to push the right stick all the way, so aiming from the keyboard can be steered rather than all or nothing."
+msgstr "Wie lange eine gehaltene Taste braucht, um den rechten Stick ganz auszulenken, damit sich das Zielen mit der Tastatur dosieren lässt."
+
 msgid "How much of the Camera Obscura's red it takes on."
 msgstr "Stärke der roten Tönung der Kamera Obscura."
 
@@ -347,6 +407,9 @@ msgstr "Im Hintergrund"
 
 msgid "Installed: %d costume%s and %d accessory set%s."
 msgstr "Installierte Kostüme: %1$d; Accessoire-Sets: %3$d."
+
+msgid "Instant"
+msgstr "Sofort"
 
 msgid "Invert gyro X"
 msgstr "Gyro-X umkehren"
@@ -372,6 +435,15 @@ msgstr "Gegenstand"
 msgid "Its drift is learned whenever it lies still."
 msgstr "Die Drift wird bei ruhendem Controller gelernt."
 
+msgid "Key %d"
+msgstr "Taste %d"
+
+msgid "Key ramp"
+msgstr "Tastenanstieg"
+
+msgid "Keyboard / mouse"
+msgstr "Tastatur / Maus"
+
 msgid "L1"
 msgstr "L1"
 
@@ -396,11 +468,35 @@ msgstr "Links"
 msgid "Left / Right"
 msgstr "Links / Rechts"
 
+msgid "Left Alt"
+msgstr "Alt links"
+
+msgid "Left Ctrl"
+msgstr "Strg links"
+
+msgid "Left Shift"
+msgstr "Umschalt links"
+
 msgid "Left aims"
 msgstr "Links zielen"
 
+msgid "Left click"
+msgstr "Linksklick"
+
 msgid "Left stick"
 msgstr "Linker Stick"
+
+msgid "Left stick down"
+msgstr "L-Stick unten"
+
+msgid "Left stick left"
+msgstr "L-Stick links"
+
+msgid "Left stick right"
+msgstr "L-Stick rechts"
+
+msgid "Left stick up"
+msgstr "L-Stick oben"
 
 msgid "Let the controller shake when the game calls for it."
 msgstr "Lässt den Controller vibrieren, wenn das Spiel es verlangt."
@@ -450,6 +546,9 @@ msgstr "Notiz"
 msgid "Menu"
 msgstr "Menü"
 
+msgid "Middle click"
+msgstr "Mittelklick"
+
 msgid "Mio"
 msgstr "Mio"
 
@@ -467,6 +566,9 @@ msgstr "Mono"
 
 msgid "Mouse"
 msgstr "Maus"
+
+msgid "Mouse %d"
+msgstr "Maus %d"
 
 msgid "Mouse aiming"
 msgstr "Maus-Zielen"
@@ -597,6 +699,9 @@ msgstr "Zeit"
 msgid "Play time  %03d:%02d:%02d"
 msgstr "Spielzeit  %03d:%02d:%02d"
 
+msgid "Playing with %s."
+msgstr "Gespielt wird mit: %s."
+
 msgid "Presenting in HDR."
 msgstr "Ausgabe in HDR."
 
@@ -608,6 +713,24 @@ msgstr "Drücken"
 
 msgid "Press Start"
 msgstr "Start drücken"
+
+msgid "Press a button..."
+msgstr "Taste drücken..."
+
+msgid "Press a key..."
+msgstr "Taste drücken..."
+
+msgid "Press the button, or pull the trigger, for %s. A key gives up; Backspace leaves it unbound."
+msgstr "Controllertaste oder Trigger drücken für: %s. Eine Tastaturtaste bricht ab, die Rücktaste hebt die Belegung auf."
+
+msgid "Press the key or mouse button, or turn the wheel, for %s. Escape gives up; Backspace leaves it unbound."
+msgstr "Taste oder Maustaste drücken oder Mausrad drehen für: %s. Esc bricht ab, die Rücktaste hebt die Belegung auf."
+
+msgid "Push a stick the way that should be %s; the other way follows. A button or a key gives up; Backspace leaves it unbound."
+msgstr "Einen Stick in die gewünschte Richtung bewegen für: %s; die Gegenrichtung folgt. Eine Taste bricht ab, die Rücktaste hebt die Belegung auf."
+
+msgid "Push a stick..."
+msgstr "Stick bewegen..."
 
 msgid "Put every setting on this page back as it was."
 msgstr "Alle Einstellungen dieser Seite zurücksetzen."
@@ -678,6 +801,9 @@ msgstr "Standardeinstellungen des Spiels wiederherstellen?"
 msgid "Resume"
 msgstr "Fortsetzen"
 
+msgid "Return"
+msgstr "Eingabe"
+
 msgid "Return to Title"
 msgstr "Zurück zum Titel"
 
@@ -690,17 +816,41 @@ msgstr "Zum Titel zurückkehren?"
 msgid "Right"
 msgstr "Rechts"
 
+msgid "Right Alt"
+msgstr "Alt rechts"
+
+msgid "Right Ctrl"
+msgstr "Strg rechts"
+
+msgid "Right Shift"
+msgstr "Umschalt rechts"
+
 msgid "Right aims"
 msgstr "Rechts zielen"
 
+msgid "Right click"
+msgstr "Rechtsklick"
+
 msgid "Right stick"
 msgstr "Rechter Stick"
+
+msgid "Right stick down"
+msgstr "R-Stick unten"
+
+msgid "Right stick left"
+msgstr "R-Stick links"
+
+msgid "Right stick right"
+msgstr "R-Stick rechts"
+
+msgid "Right stick up"
+msgstr "R-Stick oben"
 
 msgid "Roll"
 msgstr "Rollbewegung"
 
 msgid "SELECT"
-msgstr "AUSWÄHLEN"
+msgstr "SELECT"
 
 msgid "START"
 msgstr "START"
@@ -761,6 +911,9 @@ msgstr "Weich"
 
 msgid "Sound"
 msgstr "Ton"
+
+msgid "Space"
+msgstr "Leertaste"
 
 msgid "Special"
 msgstr "Spezial"
@@ -867,6 +1020,9 @@ msgstr "Skalierung des obigen Modus. Aktuelle Renderauflösung: %dx%d."
 msgid "The stick that aims the Camera Obscura; the other one sidesteps."
 msgstr "Stick zum Zielen mit der Kamera Obscura; der andere bewegt seitwärts."
 
+msgid "The stick's other way follows it."
+msgstr "Die Gegenrichtung des Sticks folgt."
+
 msgid "This controller has no gyro."
 msgstr "Dieser Controller hat keinen Gyrosensor."
 
@@ -900,8 +1056,14 @@ msgstr "Typ C"
 msgid "Type-"
 msgstr "Typ-"
 
+msgid "Unbind"
+msgstr "Belegung aufheben"
+
 msgid "Unlocked"
 msgstr "Entsperrt"
+
+msgid "Up"
+msgstr "Oben"
 
 msgid "Upscaling"
 msgstr "Bildskalierung"
@@ -942,8 +1104,29 @@ msgstr "Vertikales Zielen"
 msgid "Volume"
 msgstr "Lautstärke"
 
+msgid "What presses the game's %s."
+msgstr "Was im Spiel auslöst: %s."
+
+msgid "What pushes the game's %s."
+msgstr "Was im Spiel bewegt: %s."
+
+msgid "Wheel down"
+msgstr "Mausrad runter"
+
+msgid "Wheel left"
+msgstr "Mausrad links"
+
+msgid "Wheel right"
+msgstr "Mausrad rechts"
+
+msgid "Wheel up"
+msgstr "Mausrad hoch"
+
 msgid "Where in the range the stretch begins."
 msgstr "Beginn der Erweiterung im Helligkeitsbereich."
+
+msgid "Which controller plays when more than one is connected. A chosen one is remembered, and played with whenever it is plugged in."
+msgstr "Welcher Controller spielt, wenn mehrere verbunden sind. Der gewählte wird gemerkt und benutzt, sobald er angeschlossen ist."
 
 msgid "Which way up and down turn the Camera Obscura."
 msgstr "Richtung der vertikalen Kamera-Obscura-Steuerung."
@@ -993,11 +1176,35 @@ msgstr "geschützt"
 msgid "left aims"
 msgstr "links zielen"
 
+msgid "left stick down"
+msgstr "linker Stick nach unten"
+
+msgid "left stick left"
+msgstr "linker Stick nach links"
+
+msgid "left stick right"
+msgstr "linker Stick nach rechts"
+
+msgid "left stick up"
+msgstr "linker Stick nach oben"
+
 msgid "load this?"
 msgstr "laden?"
 
 msgid "right aims"
 msgstr "rechts zielen"
+
+msgid "right stick down"
+msgstr "rechter Stick nach unten"
+
+msgid "right stick left"
+msgstr "rechter Stick nach links"
+
+msgid "right stick right"
+msgstr "rechter Stick nach rechts"
+
+msgid "right stick up"
+msgstr "rechter Stick nach oben"
 
 msgid "scRGB"
 msgstr "scRGB"

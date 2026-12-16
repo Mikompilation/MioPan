@@ -57,7 +57,7 @@
 .tab
 {
     display: inline-block;
-    padding: 0 9dp;
+    padding: 0 7dp;
     height: 18dp;
     line-height: 18dp;
     font-size: 12dp;
@@ -290,6 +290,98 @@
 .row.disabled .knob
 {
     background-color: #3a2a22;
+}
+
+/* ---- bindings ---------------------------------------------------------- */
+
+/* A section's heading with its cells' names over them, quieter than it is. */
+.heading.columns
+{
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+}
+
+.column-titles
+{
+    display: flex;
+    padding-right: 10dp;
+}
+
+.column
+{
+    display: inline-block;
+    width: 124dp;
+    margin-left: 6dp;
+    text-align: center;
+    font-size: 10.5dp;
+    font-weight: normal;
+    letter-spacing: 0;
+    text-transform: none;
+    color: #8a7d72;
+}
+
+.binding .row-value
+{
+    width: 260dp;
+}
+
+/* A cell: an action's well; the one the cursor is on lit as an action is. */
+.cell
+{
+    display: inline-block;
+    width: 122dp;
+    height: 15dp;
+    margin-left: 6dp;
+    line-height: 15dp;
+    border: 1dp #3a2a22;
+    background-color: #1b1213;
+    text-align: center;
+    font-size: 11.5dp;
+    white-space: nowrap;
+    overflow: hidden;
+    color: #c9bcaa;
+}
+
+.cell:hover
+{
+    border-color: #8a6a2e;
+}
+
+.row.selected .cell
+{
+    border-color: #6b5528;
+    color: #ded3c4;
+}
+
+.row.selected .cell.current
+{
+    border-color: #e2bc62;
+    background-color: #3a2a10;
+    color: #fff6e8;
+}
+
+.cell.unbound,
+.row.selected .cell.unbound
+{
+    color: #5d524b;
+}
+
+/* A source another control answers to as well. */
+.cell.shared,
+.row.selected .cell.shared
+{
+    color: #e8902e;
+}
+
+/* Waiting for the key or the button. */
+.cell.waiting,
+.row.selected .cell.waiting
+{
+    border-color: #e0485a;
+    background-color: #4a1018;
+    color: #fff6e8;
+    font-style: italic;
 }
 
 /* ---- help and prompts ------------------------------------------------- */

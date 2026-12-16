@@ -1,6 +1,7 @@
 #include "miopan_rml_language.h"
 #include "../io/miopan_paths.h"
 #include "system/os/system.h"
+#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <filesystem>
@@ -12,7 +13,8 @@
 namespace MioPanRmlLanguage {
 namespace {
 using TranslationTable = std::unordered_map<std::string, std::string>;
-struct Pattern { std::regex expression; std::string translation; };
+/* `literal` is how much of the msgid is text rather than placeholders. */
+struct Pattern { std::regex expression; std::string translation; size_t literal; };
 struct Language { TranslationTable text; std::vector<Pattern> patterns; bool loaded = false; };
 std::array<Language,5> languages;
 const std::regex placeholder("%([1-9][0-9]*\\$)?[-+ #0]*[0-9]*(\\.[0-9]+)?[diuoxXfFgGeEcs%]");
@@ -202,18 +204,22 @@ Language &Load(int language)
     if (!input) return table;
     ParsePoContent(std::string(std::istreambuf_iterator<char>(input), {}), table.text);
     for (const auto &[key,value] : table.text) {
-        std::string expression; size_t end = 0; bool has_argument = false;
+        std::string expression; size_t end = 0, literal = key.size(); bool has_argument = false;
         for (auto it=std::sregex_iterator(key.begin(),key.end(),placeholder); it!=std::sregex_iterator(); ++it) {
             expression += EscapeRegex(key.substr(end,size_t(it->position())-end));
             expression += it->str()=="%%" ? "%" : "(.*?)";
             has_argument = has_argument || it->str()!="%%";
+            literal -= size_t(it->length());
             end = size_t(it->position()+it->length());
         }
         if (has_argument) {
             expression += EscapeRegex(key.substr(end));
-            table.patterns.push_back({std::regex("^"+expression+"$"),value});
+            table.patterns.push_back({std::regex("^"+expression+"$"),value,literal});
         }
     }
+    /* The most specific first: "Press %s" would also take "Press the key for %s.". */
+    std::stable_sort(table.patterns.begin(), table.patterns.end(),
+                     [](const Pattern &a, const Pattern &b) { return a.literal > b.literal; });
     return table;
 }
 }
@@ -221,6 +227,10 @@ std::string Translate(const std::string &text)
 {
     const int language = GetLanguage();
     if (language < 1 || language > 4) return text;
+    /* RmlUi asks about a whole page's markup before parsing it, and then about
+     * each run of text in it.  Only the runs are phrases, and std::regex recurses
+     * once a character: a page is long enough to overflow the stack. */
+    if (text.find('<') != std::string::npos) return text;
     auto &table = Load(language);
     const auto first=text.find_first_not_of(" \t\r\n"), last=text.find_last_not_of(" \t\r\n");
     if (first==std::string::npos) return text;
