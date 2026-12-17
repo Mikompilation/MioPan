@@ -18,7 +18,10 @@
  *  then does FirstPersonCameraCtrl() move the eye, and only when nothing else
  *  holds the view: an event camera, the approach camera (talking, a ghost's
  *  grab, the death), a camera pinned on a target, or the camera following
- *  Mayu all keep their own shots, with Mio in them.  The game's camera is put
+ *  Mayu all keep their own shots, with Mio in them.  An event camera counts
+ *  only when the event has taken the controls as well: while she can walk the
+ *  view stays hers, ghost or no ghost.  So it does through a door, whose event
+ *  brings a shot of its own.  The game's camera is put
  *  back as it left it before it runs again, so it never sees the eye.
  *
  *  Movement is player.c's (PlyrMoveChkFirstPerson()): the left stick moves and

@@ -112,6 +112,13 @@ typedef struct                      /* 0x8 */
 /* bss 47bf70 */ static EVENT_CAMERA_CTRL event_camera_ctrl;
 /* sbss 3f4c58 */ static VCI_CAMERA_CTRL  vci_cam_ctrl;
 
+/* PORT: the door event that has the camera, -1 for none.  See
+ * EventCameraNoteDoor(). */
+static int event_camera_door = -1;
+
+/* PORT: counts the requests, from 1. */
+static int event_camera_request_no;
+
 
 /* --------------------------------------------------------------------------
  *  File-local helpers (static in the ROM: absent from ZERO2.MAP's symbol
@@ -155,11 +162,14 @@ static void  EventCameraGetHermiteDirVector(float *DirVector, VCI_CAMERA_POINT *
 void EventCameraReq(void)
 {                                                                    /* 127 */
     EventCameraInitCtrl(&event_camera_ctrl);                         /* 130 */
+    event_camera_request_no++;                                       /* PORT */
     MapCamSetEventCameraFlg(1);                                      /* 131 */
 }
 
 static void EventCameraInitCtrl(EVENT_CAMERA_CTRL *pEveCamCtrl)
 {                                                                    /* 140 */
+    event_camera_door = -1;                                          /* PORT */
+
     _SetVector(pEveCamCtrl->EventPosition, 0.0f, 0.0f, EVECAM_INIT_Z, 0.0f);
     _SetVector(pEveCamCtrl->EventTarget, 0.0f, 0.0f, 0.0f, 0.0f);
     _SetVector(pEveCamCtrl->EventPositionOffset, 0.0f, 0.0f, 0.0f, 0.0f);
@@ -178,6 +188,22 @@ static void EventCameraInitCtrl(EVENT_CAMERA_CTRL *pEveCamCtrl)
     pEveCamCtrl->WorldFlg      = 0;                                  /* 153 */
 }
 
+/* PORT ADDITIONS -- no ROM counterpart.  See event_camera.h. */
+void EventCameraNoteDoor(int event_id)
+{
+    event_camera_door = event_id;
+}
+
+int EventCameraGetRequestNo(void)
+{
+    return event_camera_request_no;
+}
+
+int EventCameraGetDoor(void)
+{
+    return event_camera_door;
+}
+
 void EventCameraInitCtrlReq(void)
 {                                                                    /* 159 */
     EventCameraInitCtrl(&event_camera_ctrl);                         /* 160 */
@@ -188,6 +214,7 @@ void EventCameraSetVCIAddress(u_int *pData)
     EVENT_CAMERA_CTRL *pEveCamCtrl = &event_camera_ctrl;
 
     pEveCamCtrl->pEventCamData = pData;                              /* 172 */
+    event_camera_door = -1;                                          /* PORT */
 }
 
 void EventCameraSetPosition(const float *Position)
@@ -1075,6 +1102,7 @@ void EventCameraVCIReq(int CamNo)
                      pVciData, CamNo);                               /* 1214 */
     }
 
+    event_camera_request_no++;                                       /* PORT */
     EventCameraSetVCIAddress(pVciData);                              /* 1218 */
     EventCameraVCICtrlInit(pVciData);                                /* 1219 */
     MapCamSetEventCameraFlg(1);                                      /* 1220 */

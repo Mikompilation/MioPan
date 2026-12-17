@@ -6,6 +6,7 @@
 #include "io/miopan_undub.h"
 #include "miopan_ui/miopan_ui.h"
 #include "rendering/miopan_renderer.h"
+#include "../ingame/photo/finder_mouse.h"
 #include "iop_voice.h"
 
 #include <SDL3/SDL_log.h>
@@ -158,6 +159,12 @@ MioPan_Config miopan_config = {
         /* .first_person_fov  = */ MIOPAN_FIRST_PERSON_FOV_DEFAULT,
         /* Off: in the ROM the d-pad aims the finder. */
         /* .finder_dpad       = */ 0,
+        /* The ROM has no mouse to disagree with. */
+        /* .finder_mouse      = */ FINDER_MOUSE_HOLD,
+        /* .third_person      = */ 0,
+        /* .third_person_left = */ 0,
+        /* .third_person_fov  = */ MIOPAN_THIRD_PERSON_FOV_DEFAULT,
+        /* .third_person_distance = */ MIOPAN_THIRD_PERSON_DISTANCE_DEFAULT,
     },
     /* .title = */ {
         /* Room: it is what the setting exists for, and the logo, the menu and
@@ -427,6 +434,13 @@ const EnumName kLightingModes[] = {
     {"vertex", MIOPAN_LIGHTING_VERTEX},
     {"fragment", MIOPAN_LIGHTING_FRAGMENT},
     {"fragment-all", MIOPAN_LIGHTING_FRAGMENT_ALL},
+    {nullptr, 0},
+};
+
+const EnumName kFinderMouse[] = {
+    {"off", FINDER_MOUSE_OFF},
+    {"hold", FINDER_MOUSE_HOLD},
+    {"toggle", FINDER_MOUSE_TOGGLE},
     {nullptr, 0},
 };
 
@@ -1918,6 +1932,21 @@ static void ConfigLoadOnce(void)
                   MIOPAN_FIRST_PERSON_FOV_MAX);
     ReadInt("game", "finder_dpad", &miopan_config.game.finder_dpad);
     miopan_config.game.finder_dpad = miopan_config.game.finder_dpad != 0 ? 1 : 0;
+    ReadEnum("game", "finder_mouse", kFinderMouse, &miopan_config.game.finder_mouse);
+    ReadInt("game", "third_person", &miopan_config.game.third_person);
+    miopan_config.game.third_person = miopan_config.game.third_person != 0 ? 1 : 0;
+    ReadInt("game", "third_person_left", &miopan_config.game.third_person_left);
+    miopan_config.game.third_person_left =
+        miopan_config.game.third_person_left != 0 ? 1 : 0;
+    ReadFloat("game", "third_person_fov", &miopan_config.game.third_person_fov);
+    miopan_config.game.third_person_fov =
+        SDL_clamp(miopan_config.game.third_person_fov, MIOPAN_THIRD_PERSON_FOV_MIN,
+                  MIOPAN_THIRD_PERSON_FOV_MAX);
+    ReadFloat("game", "third_person_distance",
+              &miopan_config.game.third_person_distance);
+    miopan_config.game.third_person_distance =
+        SDL_clamp(miopan_config.game.third_person_distance,
+                  MIOPAN_THIRD_PERSON_DISTANCE_MIN, MIOPAN_THIRD_PERSON_DISTANCE_MAX);
 
     ReadTitle(&miopan_config.title, true);
     const int title_merged = MergeTitleBuiltins(&miopan_config.title);
@@ -2274,8 +2303,9 @@ int MioPan_ConfigSave(void)
         "[game]\n"
         "; See the game through Mio's eyes as she walks. The left stick\n"
         ";   moves and sidesteps, the right stick or the mouse looks around,\n"
-        ";   and raising the Camera Obscura keeps the aim. Events, cutscenes\n"
-        ";   and a ghost's grab keep the game's own cameras. 0 off, 1 on.\n"
+        ";   and raising the Camera Obscura keeps the aim. Scenes that take\n"
+        ";   the controls away and a ghost's grab keep the game's own\n"
+        ";   cameras. 0 off, 1 on.\n"
         "first_person = %d\n"
         "; Vertical field of view in that view, in degrees, 45..90. The\n"
         ";   viewfinder's own is 44.4; a wide window shows more at the sides.\n"
@@ -2285,6 +2315,24 @@ int MioPan_ConfigSave(void)
         ";   item is shown in the viewfinder. The d-pad then no longer aims;\n"
         ";   the sticks and the mouse still do. 0 off, 1 on.\n"
         "finder_dpad = %d\n"
+        "; The mouse's buttons on the Camera Obscura: right raises it, left\n"
+        ";   takes the picture, middle is the power shot and the wheel changes\n"
+        ";   film. hold keeps it up while the right button is down, toggle\n"
+        ";   takes a click each way, off leaves the buttons alone. One that is\n"
+        ";   bound in [input] does only what it is bound to.\n"
+        "finder_mouse = %s\n"
+        "; Follow Mio from over her shoulder instead of the game's fixed\n"
+        ";   angles. The right stick or the mouse turns the view and R3 puts\n"
+        ";   it behind her. Scenes that take the controls away and the opening\n"
+        ";   of a door keep the game's own cameras. 0 off, 1 on;\n"
+        ";   first_person above wins if both are on.\n"
+        "third_person = %d\n"
+        "; Which shoulder: 0 right, 1 left.\n"
+        "third_person_left = %d\n"
+        "; Vertical field of view of that camera, in degrees, 35..80, and how\n"
+        ";   far behind her it stays, 400..1400; she is about 760 tall.\n"
+        "third_person_fov = %.1f\n"
+        "third_person_distance = %.0f\n"
         "\n"
         "%s%s",
         miopan_config.paths.data_folder,
@@ -2341,6 +2389,11 @@ int MioPan_ConfigSave(void)
         miopan_config.game.first_person,
         (double)miopan_config.game.first_person_fov,
         miopan_config.game.finder_dpad,
+        EnumToName(kFinderMouse, miopan_config.game.finder_mouse),
+        miopan_config.game.third_person,
+        miopan_config.game.third_person_left,
+        (double)miopan_config.game.third_person_fov,
+        (double)miopan_config.game.third_person_distance,
         title_section.c_str(),
         input_section.c_str());
     };

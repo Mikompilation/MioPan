@@ -36,6 +36,16 @@ void MioPan_Graph3dInvalidateSkinCache(SGDFILEHEADER *owner);
  * they are named by TEX0, which it does not touch. */
 void MioPan_Graph3dNotifyUVChange(SGDFILEHEADER *owner);
 
+/* Decode every preset mesh of a remapped model, culled or not, and hand each
+ * to `sink`: three floats a vertex, in the space of coordinate `coord`, and
+ * three indices a triangle.  Nothing is drawn or kept. */
+typedef void (*MioPan_Graph3dMeshSink)(void *user, int coord,
+                                       const float *positions, int vertex_count,
+                                       const unsigned int *indices,
+                                       int index_count);
+void MioPan_Graph3dForEachPresetMesh(SGDFILEHEADER *owner,
+                                     MioPan_Graph3dMeshSink sink, void *user);
+
 /* The TRI2 half of resolved textures, for gra3dLoadTRI2FileToVRAM().
  *
  * TextureUploadBound() is asked before a TRI2 header chain is mirrored into GS

@@ -21,7 +21,9 @@
  *
  *  PORT: with the first-person view on (first_person_camera.h), the last two
  *  are followed by FirstPersonCameraCtrl(), which moves the camera to Mio's
- *  eye whenever the map camera, rather than an event, holds the view.
+ *  eye whenever she is the player's to walk, rather than a scene's.  The
+ *  over-the-shoulder view (third_person_camera.h) does the same from behind
+ *  her; only one of them is ever on.
  * ======================================================================== */
 
 #include "map_camera.h"
@@ -29,6 +31,7 @@
 #include "event_camera.h"
 #include "finder_camera.h"
 #include "first_person_camera.h"                /* PORT: the first-person view */
+#include "third_person_camera.h"                /* PORT: over the shoulder     */
 
 #include "../../common/utility.h"
 #include "../../common/variable.h"
@@ -36,6 +39,7 @@
 #include "../../graphics/effect/effect_sub.h"
 #include "../../graphics/graph3d/g3ddbg.h"
 #include "../../graphics/graph3d/gra3d.h"
+#include "../../main/gphase.h"                  /* PORT: GPhaseIsActive */
 #include "../../ingame/enemy/enemy.h"
 #include "../../ingame/enemy/fene_entry.h"
 #include "../../ingame/map/MapLoad.h"
@@ -63,6 +67,7 @@
 /* Player mode values CameraMain() dispatches on. */
 #define PLMODE_FINDER_IN 5
 #define PLMODE_FINDER    6
+#define PLMODE_DOOR      8                      /* PORT: ReqPlyrDoorMotion() */
 
 /* Frames the approach camera takes to slide into place, NTSC.  PAL runs at
  * 50Hz, so the same wall-clock duration is 20 * 50/60 frames. */
@@ -145,6 +150,46 @@ static void QuakeCameraInit(void);
 static int  QuakeCameraMain(void);
 
 
+/* PORT: 1 while the event camera is up over a player who can walk.
+ *
+ * Besides the doors, 95 of the disc's events cut to a shot and leave her in
+ * the player's hands -- a ghost appearing, mostly -- some until she has walked
+ * clear.  Her own view is not given up for those, only for the events that take
+ * the controls away to show something (PLYR_PAD, MSG_DISP), as they do before
+ * the camera next runs.
+ *
+ * A shot once passed over stays so, whatever message comes up under it, until
+ * the event asks for another.  A lock lifted for a moment between two shots is
+ * not her being free, hence the count. */
+static int PlayerWalksUnderEventCamera(void)
+{
+    const int need = 6;
+    static int free_frames;
+    static int passed_over;                 /* the request, by its number */
+
+    const int request = EventCameraGetRequestNo();
+
+    if (GPhaseIsActive(GID_STORY_NORMAL) != 0 && plyr_wrk.move_lock_cnt == 0)
+    {
+        free_frames += free_frames < need ? 1 : 0;
+    }
+    else if (GPhaseIsActive(GID_EVENTMSG_DISP) != 0 || plyr_wrk.move_lock_cnt != 0)
+    {
+        free_frames = 0;
+    }
+
+    if (map_camera_ctrl.EventCamFlg == 0)
+    {
+        passed_over = 0;
+    }
+    else if (free_frames >= need)
+    {
+        passed_over = request;
+    }
+
+    return passed_over == request;
+}
+
 void CameraMain(void)                                                   /* 136 */
 {
     MAP_CAMERA_CTRL *pMcCtrl = &map_camera_ctrl;                        /* 137 */
@@ -158,6 +203,7 @@ void CameraMain(void)                                                   /* 136 *
         gra3dApplyCamera(0, 1);                                         /* 144 */
 
         FirstPersonCameraYield();                       /* PORT: a pinned shot */
+        ThirdPersonCameraYield();
     }
     else
     {
@@ -171,14 +217,16 @@ void CameraMain(void)                                                   /* 136 *
         {
             FinderModeCameraCtrl();                                     /* 155 */
             FirstPersonFinderCtrl();                    /* PORT: the aim */
+            ThirdPersonCameraYield();
         }
         else
         {
             /* PORT: the game's camera runs as ever, from the shot it left;
-             * the first-person view takes over afterwards unless an event
+             * the player's own view takes over afterwards unless an event
              * camera, the approach camera or Mayu holds it -- see
              * first_person_camera.h. */
             FirstPersonCameraRestore();
+            ThirdPersonCameraRestore();
 
             if (app_camera.mode != MAP_CAM_MODE_NORMAL)                 /* 159 */
             {
@@ -189,9 +237,24 @@ void CameraMain(void)                                                   /* 136 *
                 MapCamNormalCameraCtrl(RectCamFlg);                     /* 162 */
             }
 
-            FirstPersonCameraCtrl(app_camera.mode == MAP_CAM_MODE_NORMAL &&
-                                  pMcCtrl->EventCamFlg == 0 &&
-                                  pMcCtrl->CamTarget == 0);
+            {
+                /* A door's event is not a scene.  The first-person view goes
+                 * through the door with her; from over her shoulder the
+                 * opening plays in its own shot, but that outlasts the door --
+                 * the event keeps the camera until she has walked out of the
+                 * doorway's rectangle -- so the view is back as soon as she
+                 * can walk. */
+                const int walks    = PlayerWalksUnderEventCamera();
+                const int may_take = app_camera.mode == MAP_CAM_MODE_NORMAL &&
+                                     pMcCtrl->CamTarget == 0 &&
+                                     (pMcCtrl->EventCamFlg == 0 || walks != 0 ||
+                                      EventCameraGetDoor() != -1);
+
+                FirstPersonCameraCtrl(may_take);
+                ThirdPersonCameraCtrl(may_take != 0 &&
+                                      (pMcCtrl->EventCamFlg == 0 ||
+                                       plyr_wrk.cmn_wrk.mode != PLMODE_DOOR));
+            }
         }
     }
 

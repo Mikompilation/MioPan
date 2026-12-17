@@ -29,6 +29,7 @@
 #include "../../graphics/graph3d/g3dBoundingVolume.h"
 #include "../../graphics/graph3d/g3dGeom.h"
 #include "../camera/first_person_camera.h"      /* PORT: FirstPersonViewActive */
+#include "../camera/third_person_camera.h"      /* PORT: ThirdPersonHidesPlayer */
 #include "../../miopan/rendering/miopan_renderer.h" /* PORT: MioPan_RendererRt* */
 #include "../../graphics/graph3d/g3dLight.h"
 #include "../../graphics/graph3d/g3ddbg.h"
@@ -774,8 +775,9 @@ void DrawGirl(void)
     }
 
     /* PORT: the first-person view is her own eye, inside her head.  Her
-     * shadow, drawn apart from this, stays on the floor. */
-    if (FirstPersonViewActive() != 0)
+     * shadow, drawn apart from this, stays on the floor.  Over her shoulder
+     * she goes when a wall has pushed the camera up against her. */
+    if (FirstPersonViewActive() != 0 || ThirdPersonHidesPlayer() != 0)
     {
         return;
     }

@@ -1134,10 +1134,20 @@ Page ControlsPage()
         [] { return MioPan_InputMoveSettingsAreDefault() == 0; }));
 
     rows.push_back(Heading("Mouse"));
+    rows.push_back(Choice(
+        "Camera Obscura buttons",
+        Fixed("Right raises the Camera Obscura, left takes the picture, middle "
+              "is the power shot and the wheel changes film. Hold keeps it up "
+              "while the right button is down; Toggle takes a click each way. "
+              "A button set under Bindings does only what it is set to."),
+        {"Off", "Hold", "Toggle"},
+        [] { return miopan_config.game.finder_mouse; },
+        [](int value) { miopan_config.game.finder_mouse = value; }));
     rows.push_back(InputToggle(
         "Mouse aiming",
         Fixed("The cursor is captured while the Camera Obscura is raised, or "
-              "while walking in the first-person view, and the mouse turns it."),
+              "while walking in the first-person or over-the-shoulder view, and "
+              "the mouse turns it."),
         [] { return MioPan_InputGetMouseLook() != 0; },
         [](bool on) { MioPan_InputSetMouseLook(on ? 1 : 0); }));
     const auto mouse_on = [] { return MioPan_InputGetMouseLook() != 0; };
@@ -2397,14 +2407,24 @@ Page SpecialPage()
     /* ingame/camera/first_person_camera.h.  Written in place; the overlay's
      * settle-and-save notices and writes [game]. */
     rows.push_back(Heading("Camera"));
-    rows.push_back(Toggle(
-        "First-person view",
-        Fixed("See through Mio's eyes as she walks, as the Director's Cut "
-              "could. The left stick moves and sidesteps, the right stick or "
-              "the mouse looks around, and the Camera Obscura comes up where "
-              "she is looking. Events and cutscenes keep their own cameras."),
-        [] { return miopan_config.game.first_person != 0; },
-        [](bool on) { miopan_config.game.first_person = on ? 1 : 0; }));
+    rows.push_back(Choice(
+        "Camera view",
+        Fixed("Original: the game's own fixed angles. First person: through "
+              "Mio's eyes as she walks, as the Director's Cut could. Over the "
+              "shoulder: a camera that follows her from behind. In both, the "
+              "right stick or the mouse looks around and the Camera Obscura "
+              "comes up where she is looking. Scenes that take the controls "
+              "away keep their own cameras."),
+        {"Original", "First person", "Over the shoulder"},
+        [] {
+            return miopan_config.game.first_person != 0   ? 1
+                   : miopan_config.game.third_person != 0 ? 2
+                                                          : 0;
+        },
+        [](int value) {
+            miopan_config.game.first_person = value == 1 ? 1 : 0;
+            miopan_config.game.third_person = value == 2 ? 1 : 0;
+        }));
     rows.push_back(When(
         Slider("Field of view",
                Fixed("How much the first-person view takes in, top to bottom. "
@@ -2418,6 +2438,41 @@ Page SpecialPage()
                },
                Format("%.0f\xC2\xB0")),
         [] { return miopan_config.game.first_person != 0; }));
+    /* ingame/camera/third_person_camera.h. */
+    const auto third_person = [] {
+        return miopan_config.game.third_person != 0 &&
+               miopan_config.game.first_person == 0;
+    };
+    rows.push_back(When(
+        Toggle("Shoulder", Fixed("Which of her shoulders the camera looks over."),
+               [] { return miopan_config.game.third_person_left != 0; },
+               [](bool left) { miopan_config.game.third_person_left = left ? 1 : 0; },
+               "Right", "Left"),
+        third_person));
+    rows.push_back(When(
+        Slider("Camera distance", Fixed("How far behind her the camera stays."),
+               MIOPAN_THIRD_PERSON_DISTANCE_MIN, MIOPAN_THIRD_PERSON_DISTANCE_MAX,
+               50.0f, [] { return miopan_config.game.third_person_distance; },
+               [](float value) {
+                   miopan_config.game.third_person_distance =
+                       std::clamp(value, MIOPAN_THIRD_PERSON_DISTANCE_MIN,
+                                  MIOPAN_THIRD_PERSON_DISTANCE_MAX);
+               },
+               Format("%.0f")),
+        third_person));
+    rows.push_back(When(
+        Slider("Camera field of view",
+               Fixed("How much the over-the-shoulder view takes in, top to "
+                     "bottom."),
+               MIOPAN_THIRD_PERSON_FOV_MIN, MIOPAN_THIRD_PERSON_FOV_MAX, 5.0f,
+               [] { return miopan_config.game.third_person_fov; },
+               [](float value) {
+                   miopan_config.game.third_person_fov =
+                       std::clamp(value, MIOPAN_THIRD_PERSON_FOV_MIN,
+                                  MIOPAN_THIRD_PERSON_FOV_MAX);
+               },
+               Format("%.0f\xC2\xB0")),
+        third_person));
 
     /* ingame/photo/finder_dpad.h, written the same way. */
     rows.push_back(Heading("Camera Obscura"));

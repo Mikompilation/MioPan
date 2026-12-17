@@ -91,7 +91,9 @@
 #include "../../ingame/camera/map_camera.h"      /* ReqFinderInOverRap        */
 #include "../../ingame/camera/finder_camera.h"   /* ReqFinderCamera           */
 #include "../../ingame/camera/first_person_camera.h" /* PORT: first person    */
+#include "../../ingame/camera/third_person_camera.h" /* PORT: over the shoulder */
 #include "../../ingame/photo/finder_dpad.h"      /* PORT: FinderDpadCtrl      */
+#include "../../ingame/photo/finder_mouse.h"     /* PORT: FinderMouseFilmCtrl */
 #include "../../ingame/photo/m_plyr_camera.h"    /* m_plyr_camera             */
 #include "../../miopan/io/miopan_input.h"        /* PORT: movement schemes    */
 #include "../../ingame/photo/finder.h"           /* ReqFinderFadeIn / Out     */
@@ -882,6 +884,12 @@ void SetPlyrFinderIn(void)                                              /* 1534 
     {
         plyr_wrk.frot_x = FirstPersonGetPitch();
     }
+    /* And from over the shoulder, where she turns to face that way too. */
+    if (ThirdPersonViewActive() != 0)
+    {
+        plyr_wrk.cmn_wrk.mbox.rot[1] = ThirdPersonGetYaw();
+        plyr_wrk.frot_x              = ThirdPersonGetPitch();
+    }
 
     plyr_wrk.fp[0]     = 320;                                           /* 1548 */
     plyr_wrk.fp[1]     = 224;                                           /* 1549 */
@@ -1295,6 +1303,45 @@ void PlyrSpotMoveCtrl(void)                                             /* 4560 
     }
 }
 
+/* PORT: over the shoulder the right stick is the camera's, so her arm follows
+ * the view instead: the same reach and the same pace as the stick gives it
+ * above. */
+static float PlyrSpotEase(float now, float to)
+{
+    const float pace = 0.104719743f;
+
+    if (now + pace < to)
+    {
+        return now + pace;
+    }
+    return (to < now - pace) ? now - pace : to;
+}
+
+static void PlyrSpotFollowView(void)
+{
+    float pitch = ThirdPersonGetPitch();
+    float yaw   = ThirdPersonGetYaw() - plyr_wrk.cmn_wrk.mbox.rot[1];
+
+    if (plyr_wrk.cmn_wrk.st.cond == 1 || plyr_wrk.cmn_wrk.st.cond == 3)
+    {
+        return;
+    }
+
+    RotLimitChk(&yaw);
+    if (fabsf(yaw) > 1.5707961f)            /* facing the camera: straight on */
+    {
+        yaw   = 0.0f;
+        pitch = 0.0f;
+    }
+    pitch = pitch < -0.34906581f ? -0.34906581f
+                                 : (pitch > 0.69813162f ? 0.69813162f : pitch);
+    yaw   = yaw < -0.52359873f ? -0.52359873f
+                               : (yaw > 0.52359873f ? 0.52359873f : yaw);
+
+    plyr_wrk.spot_rot[0] = PlyrSpotEase(plyr_wrk.spot_rot[0], pitch);
+    plyr_wrk.spot_rot[1] = PlyrSpotEase(plyr_wrk.spot_rot[1], yaw);
+}
+
 /* Is the world point tv inside the viewfinder frame?  Projects it to screen
  * space and tests the result against the frame rectangle, which is centred on
  * plyr_wrk.fp -- the finder's own screen centre, which drifts as the camera is
@@ -1401,15 +1448,22 @@ static void _SetFlashlightHand(int move_sw)                             /* 4290 
     }
 
     /* The arm only aims while she is upright and in control.
-     * PORT: in the first-person view the right stick looks instead, and the
-     * torch follows the view (below). */
+     * PORT: in the player's own views the right stick looks instead, and the
+     * torch follows the view (the first-person one's below). */
     if (move_sw != 0 &&                                                 /* 4436 */
         (u_char)(plyr_wrk.cmn_wrk.mode - 1) >= 4 &&                     /* 4437 */
         plyr_wrk.cmn_wrk.mode != 8 &&
         plyr_wrk.move_lock_cnt == 0 &&
         FirstPersonViewActive() == 0)
     {
-        PlyrSpotMoveCtrl();                                             /* 4438 */
+        if (ThirdPersonViewActive() != 0)
+        {
+            PlyrSpotFollowView();                                       /* PORT */
+        }
+        else
+        {
+            PlyrSpotMoveCtrl();                                         /* 4438 */
+        }
     }
 
     if (plyr_wrk.cmn_wrk.mode == 6)                                     /* 4451 */
@@ -3677,6 +3731,8 @@ void PlyrFinderCtrl(void)                                               /* 2642 
     /* PORT: the d-pad's film and healing items, when Options > Special has
      * given it them (photo/finder_dpad.h). */
     FinderDpadCtrl();
+    /* PORT: and the mouse wheel's film (photo/finder_mouse.h). */
+    FinderMouseFilmCtrl();
 
     PlyrCamTurnChk();                                                   /* 2658 */
     PlyrFModeMoveCtrl();                                                /* 2659 */
@@ -4638,6 +4694,16 @@ void PlyrNModeCtrl(void)                                                /* 1829 
         FirstPersonLookCtrl();
         plyr_wrk.prot = plyr_wrk.cmn_wrk.mbox.rot[1];
     }
+    /* Over the shoulder the camera stands to one side of her, so the stick
+     * goes by where it looks.  The map camera still cuts underneath, and a cut
+     * nobody sees must not hold her heading. */
+    else if (ThirdPersonViewActive() != 0)
+    {
+        ThirdPersonLookCtrl();
+        plyr_wrk.prot = ThirdPersonGetYaw();
+        cam_cng_tm    = 0;
+        plyr_wrk.cmn_wrk.st.mvsta &= ~0x200;
+    }
 
     /* opt_wrk.move_operate: 0 = normal, 1 = "vehicle" (tank) controls.
      *
@@ -4652,7 +4718,8 @@ void PlyrNModeCtrl(void)                                                /* 1829 
         {
             PlyrMoveChkFirstPerson(&plyr_wrk.cmn_wrk.mbox, tv, rot);
         }
-        else if (plyr_move_operate_now == 1)                            /* 1840 */
+        else if (plyr_move_operate_now == 1 &&                          /* 1840 */
+                 ThirdPersonViewActive() == 0)                          /* PORT */
         {
             PlyrMoveChkV(&plyr_wrk.cmn_wrk.mbox, tv, rot);              /* 1843 */
         }

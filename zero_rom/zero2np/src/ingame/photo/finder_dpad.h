@@ -40,6 +40,10 @@ int  FinderDpadOwnsDpad(void);
 /* One finder frame's presses, from PlyrFinderCtrl(). */
 void FinderDpadCtrl(void);
 
+/* Load the next (1) or the previous (-1) film she carries, whether or not the
+ * d-pad is this file's: the mouse wheel's (finder_mouse.h). */
+void FinderFilmStep(int step);
+
 /* The healing item's picture and count, from CNPlyrCamera::Draw() with the
  * finder pak in VRAM -- the count is drawn in the film readout's digits. */
 void FinderDpadDraw(int fndr_mx, int fndr_my, int iAlpha);

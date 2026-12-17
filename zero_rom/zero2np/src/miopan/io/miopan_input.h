@@ -171,6 +171,9 @@ int  MioPan_InputSetButtonBinding(int button, const MioPan_InputButtonBinding *i
 int  MioPan_InputGetStickBinding(int stick, MioPan_InputStickBinding *out);
 int  MioPan_InputSetStickBinding(int stick, const MioPan_InputStickBinding *in);
 
+// 1 if any button or stick has this source (a MIOPAN_SRC_* kind and its code).
+int  MioPan_InputSourceBound(int kind, int code);
+
 // Restore every binding to the built-in defaults.
 void MioPan_InputResetBindings(void);
 
@@ -247,6 +250,13 @@ void MioPan_InputUpdateMouse(struct SDL_Window *window);
 // overlay holding the mouse (a menu or tool window open, F1 pressed while
 // aiming); `pointer_over_ui` is the free cursor resting on an overlay item.
 void MioPan_InputSetUiMouse(int ui_wants_mouse, int pointer_over_ui);
+
+// The mouse as the last update latched it, bindings aside: button `button`
+// (an SDL mouse button) is down, and a wheel notch in `direction`
+// (MIOPAN_WHEEL_*) is being pressed.  0 for anything pressed where the game may
+// not have it -- on a menu or the overlay.
+int MioPan_InputMouseButtonHeld(int button);
+int MioPan_InputWheelNotch(int direction);
 
 // 1 while the cursor is captured for mouse look.
 int MioPan_InputMouseCaptured(void);

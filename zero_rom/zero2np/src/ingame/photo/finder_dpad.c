@@ -315,6 +315,22 @@ int FinderDpadOwnsDpad(void)
     return miopan_config.game.finder_dpad != 0 && PlayerModeIsFinder() != 0;
 }
 
+/* Not while the camera is going down, nor while a ghost has hold of her --
+ * conditions 1 and 3 are the two that take the camera away. */
+static int FdpHandsFree(void)
+{
+    return plyr_wrk.finder_tm == 0 &&
+           plyr_wrk.cmn_wrk.st.cond != 1 && plyr_wrk.cmn_wrk.st.cond != 3;
+}
+
+void FinderFilmStep(int step)
+{
+    if (PlayerModeIsFinder() != 0 && FdpHandsFree() != 0)
+    {
+        FdpFilmStep(step);
+    }
+}
+
 void FinderDpadCtrl(void)
 {
     u_short one;
@@ -329,10 +345,7 @@ void FinderDpadCtrl(void)
         fdp_flash--;
     }
 
-    /* Not while the camera is going down, nor while a ghost has hold of her
-     * -- conditions 1 and 3 are the two that take the camera away. */
-    if (plyr_wrk.finder_tm != 0 ||
-        plyr_wrk.cmn_wrk.st.cond == 1 || plyr_wrk.cmn_wrk.st.cond == 3)
+    if (FdpHandsFree() == 0)
     {
         return;
     }

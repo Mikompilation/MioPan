@@ -1220,3 +1220,48 @@ msgstr "¿usar?"
 
 msgid "Press %s"
 msgstr "Pulsa %s"
+
+msgid "Camera Obscura buttons"
+msgstr "Botones de la Cámara Oscura"
+
+msgid "Right raises the Camera Obscura, left takes the picture, middle is the power shot and the wheel changes film. Hold keeps it up while the right button is down; Toggle takes a click each way. A button set under Bindings does only what it is set to."
+msgstr "El derecho levanta la Cámara Oscura, el izquierdo dispara, el central es el disparo especial y la rueda cambia la película. Mantener: sigue arriba mientras se pulsa el derecho. Alternar: un clic para cada cosa. Un botón asignado en Asignaciones solo hace lo que tenga asignado."
+
+msgid "Hold"
+msgstr "Mantener"
+
+msgid "Toggle"
+msgstr "Alternar"
+
+msgid "The cursor is captured while the Camera Obscura is raised, or while walking in the first-person or over-the-shoulder view, and the mouse turns it."
+msgstr "El cursor se captura mientras la Cámara Oscura está levantada o al caminar en primera persona o sobre el hombro, y el ratón gira la vista."
+
+msgid "Camera view"
+msgstr "Vista de la cámara"
+
+msgid "Original: the game's own fixed angles. First person: through Mio's eyes as she walks, as the Director's Cut could. Over the shoulder: a camera that follows her from behind. In both, the right stick or the mouse looks around and the Camera Obscura comes up where she is looking. Scenes that take the controls away keep their own cameras."
+msgstr "Original: los ángulos fijos del juego. Primera persona: a través de los ojos de Mio, como en el Director's Cut. Sobre el hombro: una cámara que la sigue por detrás. En ambas, el stick derecho o el ratón mueven la vista y la Cámara Oscura se levanta hacia donde mira. Las escenas que quitan el control conservan sus cámaras."
+
+msgid "First person"
+msgstr "Primera persona"
+
+msgid "Over the shoulder"
+msgstr "Sobre el hombro"
+
+msgid "Shoulder"
+msgstr "Hombro"
+
+msgid "Which of her shoulders the camera looks over."
+msgstr "Sobre cuál de sus hombros mira la cámara."
+
+msgid "Camera distance"
+msgstr "Distancia de la cámara"
+
+msgid "How far behind her the camera stays."
+msgstr "A qué distancia por detrás de ella se queda la cámara."
+
+msgid "Camera field of view"
+msgstr "Campo de visión de la cámara"
+
+msgid "How much the over-the-shoulder view takes in, top to bottom."
+msgstr "Cuánto abarca la vista sobre el hombro, de arriba abajo."

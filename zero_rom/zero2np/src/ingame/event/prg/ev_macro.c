@@ -55,6 +55,8 @@
 
 #include "../../ingame.h"                           // INGAME_WRK / IngameEventMsgDispReq / IngameDecideNextPhase
 #include "../../camera/event_camera.h"              // EventCamera* / EventCameraVCIReq
+#include "../../camera/first_person_camera.h"       // PORT: FirstPersonEnabled / ViewActive
+#include "../../camera/third_person_camera.h"       // PORT: ThirdPersonViewActive
 #include "../../mission.h"                          // MisSetClearType / MisDispDeleteFlg
 #include "../../enemy/enemy.h"                      // EneActReq / EneReleaseReq / ChangeEneAlgorithm
 #include "../../enemy/fene_entry.h"                 // CFEneEntry
@@ -2466,6 +2468,24 @@ static int EvPuzzleStart(EV_EXE_CTRL *ctrl_addr)
  *  ones -- and the two angle opcodes carry hundredths.
  * ------------------------------------------------------------------------ */
 
+/* PORT: the rest of this program opens a door.  All 152 that do are one
+ * straight run -- camera up, its shot, a fade in, EV_DOOR_OPEN. */
+static int EvOpensDoor(const EV_EXE_CTRL *ctrl_addr)
+{
+    u_char *addr;
+    int     com;
+
+    for (addr = ctrl_addr->event_addr; ; addr += ev_exe_wrk[com].ev_dat_size) {
+        com = Get1Byte(addr);
+        if (com == EV_DOOR_OPEN) {
+            return 1;
+        }
+        if (com >= EV_MACRO_LABEL_MAX) {            /* EV_END */
+            return 0;
+        }
+    }
+}
+
 static int EvEvCam(EV_EXE_CTRL *ctrl_addr)
 {                                                                       /* 3863 */
     u_char sw;
@@ -2483,6 +2503,9 @@ static int EvEvCam(EV_EXE_CTRL *ctrl_addr)
         if (ret == 1) {                                                 /* 3879 */
             printf("evevcam\n");                                        /* 3880 */
             EventCameraReq();                                           /* 3881 */
+            if (EvOpensDoor(ctrl_addr) != 0) {                          /* PORT */
+                EventCameraNoteDoor(ctrl_addr->event_id);
+            }
         }
     } else if (sw == 0) {                                               /* 3884 */
         EventCameraCut();                                               /* 3887 */
@@ -2671,6 +2694,12 @@ static int EvFadeIn(EV_EXE_CTRL *ctrl_addr)
     u_char  g;
     u_char  b;
     u_int   fade_in_time;
+
+    /* PORT: a door's fade covers the cut to its shot, and in the first-person
+     * view there is no cut. */
+    if (EventCameraGetDoor() == ctrl_addr->event_id && FirstPersonEnabled() != 0) {
+        return 1;
+    }
 
     dat_addr = ctrl_addr->event_addr;                                   /* 4250 */
 
@@ -3199,6 +3228,10 @@ static int EvDoorOpen(EV_EXE_CTRL *ctrl_addr)
     return ret;                                                         /* 5090 */
 }
 
+/* PORT: the event that shut a door with the player's own view up, -1 once its
+ * cross-fade has been dealt with. */
+static int ev_door_closed_unseen = -1;
+
 static int EvDoorClose(EV_EXE_CTRL *ctrl_addr)
 {                                                                       /* 5105 */
     u_short door_id;
@@ -3211,6 +3244,11 @@ static int EvDoorClose(EV_EXE_CTRL *ctrl_addr)
     }
 
     DoorClose((int)door_id);                                            /* 5120 */
+
+    /* PORT: see EvOverLapStart(). */
+    if (FirstPersonViewActive() != 0 || ThirdPersonViewActive() != 0) {
+        ev_door_closed_unseen = ctrl_addr->event_id;
+    }
 
     return 1;                                                           /* 5123 */
 }
@@ -3874,6 +3912,13 @@ static int EvSetEvFogDist(EV_EXE_CTRL *ctrl_addr)
 
 static int EvOverLapStart(EV_EXE_CTRL *ctrl_addr)
 {                                                                       /* 6258 */
+    /* PORT: a door's event cross-fades from its shot back to the room's as she
+     * walks clear.  The player's own view took over long before. */
+    if (ev_door_closed_unseen == ctrl_addr->event_id) {
+        ev_door_closed_unseen = -1;
+        return 1;
+    }
+
     SetEffects_OVERLAP(2, Get2Byte(ctrl_addr->event_addr + 2));        /* 6264, 6268 */
 
     return 1;                                                           /* 6271 */

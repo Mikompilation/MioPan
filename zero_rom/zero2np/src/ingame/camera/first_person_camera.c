@@ -61,6 +61,12 @@
  * stick is not quite on 128 either: the port's own centre is 127. */
 #define FP_STICK_AXIS_SNAP  0.1f
 
+/* plyr_wrk.cmn_wrk.mode while she opens and walks through a door
+ * (ReqPlyrDoorMotion()), and how much of the way to its mark is left after
+ * each frame. */
+#define FP_MODE_DOOR        8
+#define FP_DOOR_EASE        0.8f
+
 /* DualShock analog-pad id.  Without one, analog[] means nothing. */
 #define FP_PAD_ID_ANALOG    0x79
 
@@ -68,6 +74,14 @@ static int         fp_view;
 static float       fp_pitch;
 static GRA3DCAMERA fp_game_camera;
 static int         fp_game_camera_held;
+
+/* Going through a door: how far the view still is from where the door put her,
+ * and where it was last frame. */
+static int         fp_door;
+static float       fp_lag_pos[3];
+static float       fp_lag_yaw;
+static float       fp_last_pos[3];
+static float       fp_last_yaw;
 
 int FirstPersonEnabled(void)
 {
@@ -188,6 +202,42 @@ void FirstPersonCameraRestore(void)
     }
 }
 
+/* The opening steps her onto the door's mark and squares her up to it in one
+ * frame, which its own shot hides behind a cut.  Here the view is carried over
+ * to the new place instead, levelling out as it goes.  Her hands are the
+ * door's, so nothing turns the view; the mouse is kept all the same, or the
+ * pointer would appear for as long as the door takes. */
+static void FirstPersonDoorCtrl(const MOVE_BOX *mb)
+{
+    const int door = fp_view != 0 && plyr_wrk.cmn_wrk.mode == FP_MODE_DOOR;
+    int       i;
+
+    if (door != 0)
+    {
+        MioPan_InputRequestWalkLook();
+        fp_pitch *= FP_DOOR_EASE;
+    }
+
+    if (door != 0 && fp_door == 0)
+    {
+        for (i = 0; i < 3; i++)
+        {
+            fp_lag_pos[i] = fp_last_pos[i] - mb->pos[i];
+        }
+        fp_lag_yaw = fp_last_yaw - mb->rot[1];
+        RotLimitChk(&fp_lag_yaw);
+    }
+    fp_door = door;
+
+    for (i = 0; i < 3; i++)
+    {
+        fp_lag_pos[i] = door != 0 ? fp_lag_pos[i] * FP_DOOR_EASE : 0.0f;
+        fp_last_pos[i] = mb->pos[i];
+    }
+    fp_lag_yaw  = door != 0 ? fp_lag_yaw * FP_DOOR_EASE : 0.0f;
+    fp_last_yaw = mb->rot[1];
+}
+
 /* Placed as FinderModeCameraCtrl() places the finder: the eye up the body,
  * then a point ahead along the yaw and pitch. */
 void FirstPersonCameraCtrl(int may_take)
@@ -210,17 +260,22 @@ void FirstPersonCameraCtrl(int may_take)
     fp_game_camera      = *gra3dGetCamera();
     fp_game_camera_held = 1;
 
+    FirstPersonDoorCtrl(pMoveBox);
+
     Position[0] = 0.0f; Position[1] = -FP_EYE_HEIGHT;
     Position[2] = 0.0f; Position[3] = 1.0f;
     RotFvector(pMoveBox->rot, Position);
     sceVu0AddVector(Eye, pMoveBox->pos, Position);
+    Eye[0] += fp_lag_pos[0];
+    Eye[1] += fp_lag_pos[1];
+    Eye[2] += fp_lag_pos[2];
     Eye[3] = 1.0f;
     gra3dcamSetPosition(Eye);
 
     Target[0] = 0.0f; Target[1] = 0.0f;
     Target[2] = FP_LOOK_DISTANCE; Target[3] = 1.0f;
     RotVec[0] = fp_pitch;
-    RotVec[1] = pMoveBox->rot[1];
+    RotVec[1] = pMoveBox->rot[1] + fp_lag_yaw;
     RotVec[2] = 0.0f; RotVec[3] = 0.0f;
     RotFvector(RotVec, Target);
     sceVu0AddVector(Target, Eye, Target);

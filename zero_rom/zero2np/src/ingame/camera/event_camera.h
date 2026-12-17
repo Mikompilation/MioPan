@@ -85,6 +85,18 @@ void EventCameraInitCtrlReq(void);
 /* Reset the controller and raise the event-camera flag. */
 void EventCameraReq(void);
 
+/* PORT: every door's event raises the camera, sets its shot, opens the door --
+ * or rattles it, if it is locked -- and then leaves the camera up until the
+ * player is out of the doorway, long after she can walk again.  EvEvCam()
+ * marks the request as that event's, and the mark goes with it: a new request
+ * or a cut clears it.  It is how the player's own views (map_camera.c) tell a
+ * door from a scene.  -1 when no door has the camera. */
+void EventCameraNoteDoor(int event_id);
+int  EventCameraGetDoor(void);
+
+/* PORT: a number for the latest request, new with each one and never 0. */
+int  EventCameraGetRequestNo(void);
+
 /* Lower the flag (which resets the controller via MapCamSetEventCameraFlg). */
 void EventCameraCut(void);
 

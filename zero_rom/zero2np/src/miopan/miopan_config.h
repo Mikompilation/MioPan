@@ -164,9 +164,10 @@ typedef struct MioPan_ConfigDeveloper
 } MioPan_ConfigDeveloper;
 
 /*
- * What the port adds to how the game plays.  ingame/camera/first_person_camera.h
- * and ingame/photo/finder_dpad.h are what read it, and their banners say how
- * each hangs off the ROM; Options > Special is what writes it.
+ * What the port adds to how the game plays.  ingame/camera's
+ * first_person_camera.h and third_person_camera.h and ingame/photo's
+ * finder_dpad.h and finder_mouse.h are what read it, and their banners say how
+ * each hangs off the ROM; the options menu is what writes it.
  *
  * Every field is 4 bytes, so the overlay's settle-and-save compare can memcmp
  * it the way it does the structs above.
@@ -174,6 +175,12 @@ typedef struct MioPan_ConfigDeveloper
 #define MIOPAN_FIRST_PERSON_FOV_MIN     45.0f
 #define MIOPAN_FIRST_PERSON_FOV_MAX     90.0f
 #define MIOPAN_FIRST_PERSON_FOV_DEFAULT 60.0f
+#define MIOPAN_THIRD_PERSON_FOV_MIN     35.0f
+#define MIOPAN_THIRD_PERSON_FOV_MAX     80.0f
+#define MIOPAN_THIRD_PERSON_FOV_DEFAULT 55.0f
+#define MIOPAN_THIRD_PERSON_DISTANCE_MIN     400.0f
+#define MIOPAN_THIRD_PERSON_DISTANCE_MAX     1400.0f
+#define MIOPAN_THIRD_PERSON_DISTANCE_DEFAULT 800.0f
 
 typedef struct MioPan_ConfigGame
 {
@@ -181,6 +188,14 @@ typedef struct MioPan_ConfigGame
     float first_person_fov;   /* vertical, degrees; the finder's is 44.4     */
     int   finder_dpad;        /* 0 the d-pad aims the finder, 1 it changes
                                * film and uses healing items (finder_dpad.h) */
+    int   finder_mouse;       /* FINDER_MOUSE_*: the mouse's buttons raise the
+                               * camera, shoot and change film               */
+    int   third_person;       /* 1 a camera over Mio's shoulder; first_person
+                               * wins if both are set                        */
+    int   third_person_left;  /* 0 her right shoulder, 1 her left            */
+    float third_person_fov;   /* vertical, degrees                           */
+    float third_person_distance;  /* behind her, in world units: she is about
+                               * 760 tall                                    */
 } MioPan_ConfigGame;
 
 /*

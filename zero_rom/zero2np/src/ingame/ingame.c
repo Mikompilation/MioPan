@@ -23,6 +23,7 @@
 #include "ingame.h"
 #include "camera/map_camera.h"
 #include "camera/first_person_camera.h"          /* PORT: FirstPersonCameraYield */
+#include "camera/third_person_camera.h"          /* PORT: ThirdPersonCameraYield */
 #include "map/map_rectangle.h"
 #include "loading.h"
 #include "logo.h"
@@ -625,6 +626,7 @@ void IngameCameraMain(void)
     if (DebugCameraMenuMain(phase_change_reqs.dbg_menu == 0) != 0)
     {
         FirstPersonCameraYield();
+        ThirdPersonCameraYield();
     }
 
     SetIngameListnerInfo();                                             /* 784 */

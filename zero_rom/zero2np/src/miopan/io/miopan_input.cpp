@@ -3,6 +3,7 @@
 #include "miopan_file.h"
 #include "miopan_menu_mouse.h"
 #include "miopan_paths.h"
+#include "../../ingame/photo/finder_mouse.h"
 
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gamepad.h>
@@ -960,6 +961,7 @@ void MioPan_InputUpdate(void)
     SelectGamepad();
     MioPan_MenuMousePoll(0);
     AdvanceMouse();
+    FinderMousePoll();
     AdvanceGyro();
     AdvanceStickRamps();
 }
@@ -1072,6 +1074,11 @@ int MioPan_InputButtonHeld(int index)
     {
         return 1;
     }
+    // Or the mouse on the Camera Obscura.
+    if (s_suppressed == 0 && FinderMouseHeld(index) != 0)
+    {
+        return 1;
+    }
 
     held = ButtonHeldRaw(index, SDL_GetKeyboardState(0));
 
@@ -1092,7 +1099,7 @@ unsigned char MioPan_InputButtonPressure(int index)
 {
     if (!MioPan_InputButtonHeld(index))
         return 0;
-    if (MioPan_MenuMouseHeld(index))
+    if (MioPan_MenuMouseHeld(index) || FinderMouseHeld(index))
         return 255;
 
     const bool *keys = SDL_GetKeyboardState(nullptr);
@@ -1180,6 +1187,38 @@ int MioPan_InputSetButtonBinding(int button,
     EnsureBindings();
     s_buttons[button] = *in;
     return 1;
+}
+
+static int SameSource(const MioPan_InputSource *src, int kind, int code)
+{
+    return src->kind == kind && src->code == code;
+}
+
+int MioPan_InputSourceBound(int kind, int code)
+{
+    int i;
+    int s;
+
+    EnsureBindings();
+    for (i = 0; i < MIOPAN_PAD_BUTTON_COUNT; i++)
+    {
+        for (s = 0; s < MIOPAN_INPUT_MAX_SOURCES; s++)
+        {
+            if (SameSource(&s_buttons[i].src[s], kind, code))
+            {
+                return 1;
+            }
+        }
+    }
+    for (i = 0; i < MIOPAN_PAD_STICK_COUNT; i++)
+    {
+        if (SameSource(&s_sticks[i].neg, kind, code) ||
+            SameSource(&s_sticks[i].pos, kind, code))
+        {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 int MioPan_InputGetStickBinding(int stick, MioPan_InputStickBinding *out)
@@ -1720,6 +1759,24 @@ void MioPan_InputSetUiMouse(int ui_wants_mouse, int pointer_over_ui)
 {
     s_ui_wants_mouse = ui_wants_mouse != 0 ? 1 : 0;
     s_pointer_over_ui = pointer_over_ui != 0 ? 1 : 0;
+}
+
+int MioPan_InputMouseButtonHeld(int button)
+{
+    return button >= 1 && button <= MIOPAN_MOUSE_BUTTON_MAX &&
+                   s_suppressed == 0 &&
+                   (s_button_held & SDL_BUTTON_MASK(button)) != 0
+               ? 1
+               : 0;
+}
+
+int MioPan_InputWheelNotch(int direction)
+{
+    return direction >= MIOPAN_WHEEL_UP && direction <= MIOPAN_WHEEL_RIGHT &&
+                   s_suppressed == 0 &&
+                   s_wheel_active[direction - MIOPAN_WHEEL_UP] != 0
+               ? 1
+               : 0;
 }
 
 int MioPan_InputMouseCaptured(void)

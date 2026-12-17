@@ -47,6 +47,11 @@ transfer.
 
 The keyboard, mouse and controller can be rebound under **Options > Bindings**.
 
+On the mouse, the right button raises the Camera Obscura, the left takes the
+picture, the middle is the power shot and the wheel changes film (**Options >
+Controls**). First-person and over-the-shoulder views are under **Options >
+Special**.
+
 # Game files
 MioPan does not include any game data. You must provide your own copy of the
 game: a disc image (`.iso`), or `IMG_BD.BIN` from the disc. It **must** be the

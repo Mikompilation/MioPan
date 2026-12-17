@@ -628,3 +628,18 @@ void MapPutResetAll(void)
     MapPutSt = nullptr;
     MapPutNowDraw = nullptr;
 }
+
+void MapPutForEachModel(void (*func)(u_int *addr, MAPPUT_MATRIX mat, void *user),
+                        void *user)
+{
+    MAPPUT_OBJ *lp;
+
+    for (lp = MapPutSt; lp != nullptr; lp = lp->next)
+    {
+        if ((lp->flg & MAPPUT_FUNC_OBJECT) == 0 && lp->addr != nullptr &&
+            MapPutDrawOK(lp) >= 0)
+        {
+            func(lp->addr, lp->mat, user);
+        }
+    }
+}

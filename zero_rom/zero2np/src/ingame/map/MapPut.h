@@ -46,4 +46,10 @@ int MapPutGetNowBuffID(void);
 void MapPutDraw(void);
 void MapPutResetAll(void);
 
+/* PORT: every model MapPutDraw() would draw this frame itself -- not the
+ * entries drawn by a function, which are characters and effects -- with its
+ * placement matrix.  For the third-person camera's collision. */
+void MapPutForEachModel(void (*func)(u_int *addr, MAPPUT_MATRIX mat, void *user),
+                        void *user);
+
 #endif /* _INGAME_MAP_MAPPUT_H */

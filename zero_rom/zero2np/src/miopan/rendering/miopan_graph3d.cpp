@@ -1,4 +1,5 @@
 #include "miopan_graph3d.h"
+#include "miopan_scenery.h"
 
 #include "graphics/graph3d/gra3d.h"
 #include "graphics/graph3d/gra3dSGD.h"
@@ -3281,6 +3282,66 @@ std::vector<float> s_cachedPostVUVNPositions;
  * the block is skinned. */
 std::vector<float> s_cachedPostVUVNNormals;
 
+/* The walk is BuildResidentPresetModel()'s; a block's bounding box names the
+ * coordinate its meshes hang off, as BoundingBoxCalcP() reads it. */
+extern "C" void MioPan_Graph3dForEachPresetMesh(SGDFILEHEADER *owner,
+                                                MioPan_Graph3dMeshSink sink,
+                                                void *user)
+{
+    std::vector<float> positions;
+    std::vector<float> normals;
+    std::vector<float> uv;
+    std::vector<unsigned int> indices;
+
+    if (owner == nullptr || sink == nullptr)
+    {
+        return;
+    }
+
+    SGDSELF32<SGDPROCUNITHEADER> *pk = owner->apProcUnitHead;
+    const int num_coord = (int)owner->uiNumBlock - 1;
+    SGDPROCUNITHEADER *vuvn = nullptr;
+    int coord = -1;
+
+    for (unsigned int block = 1; block < owner->uiNumBlock; block++)
+    {
+        for (SGDPROCUNITHEADER *unit = pk[block]; unit != nullptr;
+             unit = unit->pNext)
+        {
+            if (unit->iCategory == VUVN)
+            {
+                vuvn = unit;
+                continue;
+            }
+            if (unit->iCategory == BOUNDING_BOX)
+            {
+                coord = unit->BoundingBoxDesc.iCoordId;
+                continue;
+            }
+            if (unit->iCategory != MESH || vuvn == nullptr || coord < 0 ||
+                coord >= num_coord)
+            {
+                continue;
+            }
+
+            const int mesh_type = unit->VUMeshDesc.ucMeshType;
+            const int num_mesh = unit->VUMeshDesc.ucNumMesh;
+            int vertex_count = 0;
+            if ((mesh_type != iMT_0 && mesh_type != iMT_2 &&
+                 mesh_type != iMT_2F) ||
+                num_mesh <= 0 || num_mesh > 256 ||
+                !BuildPresetStaticGeometry(vuvn, unit, mesh_type, num_mesh,
+                                           positions, normals, uv, indices,
+                                           &vertex_count))
+            {
+                continue;
+            }
+            sink(user, coord, positions.data(), vertex_count, indices.data(),
+                 (int)indices.size());
+        }
+    }
+}
+
 /*
  * An SGD allocation is about to be reused or unmapped.
  *
@@ -3295,6 +3356,8 @@ std::vector<float> s_cachedPostVUVNNormals;
  */
 extern "C" void MioPan_Graph3dInvalidateSkinCache(SGDFILEHEADER *owner)
 {
+    MioPan_SceneryForget(owner);
+
     s_cachedPostVUVNSource = nullptr;
     s_cachedPostVUVNPositions.clear();
     s_cachedPostVUVNNormals.clear();
