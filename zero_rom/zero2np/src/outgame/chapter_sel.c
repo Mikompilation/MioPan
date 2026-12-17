@@ -119,18 +119,22 @@ void ChapterSelMain(void)
     }
 }
 
+/* PORT: the stick moves this screen as it does every other one.  The ROM reads
+ * only the d-pad here, which leaves WASD -- the stick, on a keyboard -- out. */
 static void ChapterSelPad(void)
 {
-    if ((pad[0].rpt & 0x1000U) != 0) {                                  /* 194 */
+    if ((pad[0].rpt & 0x1000U) != 0 || GetPadAnalogRpt(0) != 0) {       /* 194 */
         SystemBankPlay(0, 1, 0, 0, (SND_3D_SET *)nullptr, 0x3200, 0x1000);   /* 195 */
         chapter_sel_ctrl.menu_csr =                                     /* 197 */
             (char)((chapter_sel_ctrl.menu_csr + (CHAPTER_SEL_MENU_COUNT - 1)) %
                      CHAPTER_SEL_MENU_COUNT);
-    } else if ((pad[0].rpt & 0x4000U) != 0) {                           /* 200 */
+    } else if ((pad[0].rpt & 0x4000U) != 0 ||
+               GetPadAnalogRpt(1) != 0) {                              /* 200 */
         SystemBankPlay(0, 1, 0, 0, (SND_3D_SET *)nullptr, 0x3200, 0x1000);   /* 201 */
         chapter_sel_ctrl.menu_csr =                                     /* 203 */
             (char)((chapter_sel_ctrl.menu_csr + 1) % CHAPTER_SEL_MENU_COUNT);
-    } else if ((pad[0].rpt & 0x8000U) != 0) {                           /* 206 */
+    } else if ((pad[0].rpt & 0x8000U) != 0 ||
+               GetPadAnalogRpt(2) != 0) {                              /* 206 */
         SystemBankPlay(0, 1, 0, 0, (SND_3D_SET *)nullptr, 0x3200, 0x1000);   /* 207 */
 
         /* Decrement wraps by adding count-1 rather than going negative. */
@@ -163,7 +167,8 @@ static void ChapterSelPad(void)
             PRINT_ASSERT("Error! %s", __FUNCTION__);                    /* 231 */
             break;
         }
-    } else if ((pad[0].rpt & 0x2000U) != 0) {                           /* 235 */
+    } else if ((pad[0].rpt & 0x2000U) != 0 ||
+               GetPadAnalogRpt(3) != 0) {                              /* 235 */
         SystemBankPlay(0, 1, 0, 0, (SND_3D_SET *)nullptr, 0x3200, 0x1000);   /* 236 */
 
         switch (chapter_sel_ctrl.menu_csr) {                            /* 237 */

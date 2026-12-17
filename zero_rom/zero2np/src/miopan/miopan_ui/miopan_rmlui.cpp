@@ -60,8 +60,16 @@ constexpr const char *kFontFiles[] = {
     "resources/fonts/CrimsonText-Italic.ttf",
 };
 
-/* Pad navigation: up, down, left, right, as the arrow keys RmlUi and the
- * screens navigate with.  A held direction repeats like a held key. */
+/* Navigation by the d-pad, the left stick and the keys bound to that stick --
+ * WASD: up, down, left, right, as the arrow keys RmlUi and the screens
+ * navigate with.  A held direction repeats like a held key. */
+enum NavSource
+{
+    kNavDpad,
+    kNavStick,
+    kNavKeyboard,
+    kNavSources
+};
 constexpr Rml::Input::KeyIdentifier kNavKeys[4] = {
     Rml::Input::KI_UP, Rml::Input::KI_DOWN, Rml::Input::KI_LEFT,
     Rml::Input::KI_RIGHT};
@@ -169,10 +177,10 @@ struct RmlState
     /* The UI holding the controls -- see UpdateControlHold(). */
     bool holding_controls = false;
 
-    /* Pad navigation, per direction: held by the d-pad, by the left stick,
-     * and when the next repeat is due. */
-    bool nav_dpad[4] = {};
-    bool nav_stick[4] = {};
+    /* Navigation, per direction: what holds it, the key that does when it is
+     * one, and when the next repeat is due. */
+    bool nav_held[kNavSources][4] = {};
+    SDL_Scancode nav_key[4] = {};
     Uint64 nav_next_repeat[4] = {};
     float stick_x = 0.0f;
     float stick_y = 0.0f;
@@ -869,20 +877,31 @@ int PadDirection(Uint8 button)
     }
 }
 
-/* One source of one direction going down or up.  The key goes down when the
- * first source takes it and up when the last lets go, so the d-pad and the
- * stick together do not double a move. */
-void SetNavHeld(int direction, bool from_dpad, bool held)
+bool NavHeld(int direction)
 {
-    bool &source = from_dpad ? g_rml.nav_dpad[direction]
-                             : g_rml.nav_stick[direction];
+    for (const auto &source : g_rml.nav_held)
+    {
+        if (source[direction])
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* One source of one direction going down or up.  The key goes down when the
+ * first source takes it and up when the last lets go, so two of them together
+ * do not double a move. */
+void SetNavHeld(int direction, NavSource from, bool held)
+{
+    bool &source = g_rml.nav_held[from][direction];
     if (source == held)
     {
         return;
     }
-    const bool was = g_rml.nav_dpad[direction] || g_rml.nav_stick[direction];
+    const bool was = NavHeld(direction);
     source = held;
-    const bool now = g_rml.nav_dpad[direction] || g_rml.nav_stick[direction];
+    const bool now = NavHeld(direction);
     if (!was && now)
     {
         g_rml.context->ProcessKeyDown(kNavKeys[direction], 0);
@@ -908,8 +927,8 @@ void UpdateStickNavigation()
         const bool negative = direction == 0 || direction == 2;
         const bool toward = negative ? along < 0.0f : along > 0.0f;
         const float threshold =
-            g_rml.nav_stick[direction] ? kStickRelease : kStickPress;
-        SetNavHeld(direction, false,
+            g_rml.nav_held[kNavStick][direction] ? kStickRelease : kStickPress;
+        SetNavHeld(direction, kNavStick,
                    on_axis && toward && SDL_fabsf(along) > threshold);
     }
 }
@@ -919,8 +938,7 @@ void RepeatNavigation()
     const Uint64 now = SDL_GetTicks();
     for (int direction = 0; direction < 4; direction++)
     {
-        if ((g_rml.nav_dpad[direction] || g_rml.nav_stick[direction]) &&
-            now >= g_rml.nav_next_repeat[direction])
+        if (NavHeld(direction) && now >= g_rml.nav_next_repeat[direction])
         {
             g_rml.context->ProcessKeyDown(kNavKeys[direction], 0);
             g_rml.nav_next_repeat[direction] = now + kNavRepeatIntervalMs;
@@ -928,14 +946,80 @@ void RepeatNavigation()
     }
 }
 
+/* The direction a key walks Mio in: one bound to the left stick, WASD unless
+ * the player moved it.  The game's own menus follow that stick, so these do
+ * too.  -1 for any other key, and for one that means something to a menu as it
+ * is (Enter, Escape, the arrows), whatever it is bound to. */
+int KeyDirection(const SDL_KeyboardEvent &key)
+{
+    const Rml::Input::KeyIdentifier rml = ToRmlKey(key.key);
+    if (rml != Rml::Input::KI_UNKNOWN &&
+        !(rml >= Rml::Input::KI_0 && rml <= Rml::Input::KI_Z))
+    {
+        return -1;
+    }
+    for (int stick = 0; stick < 2; stick++)
+    {
+        MioPan_InputStickBinding binding;
+        if (!MioPan_InputGetStickBinding(stick, &binding))
+        {
+            continue;
+        }
+        /* Left and right are stick 0, up and down stick 1. */
+        const int first = stick == 0 ? 2 : 0;
+        if (binding.neg.kind == MIOPAN_SRC_KEY &&
+            binding.neg.code == (int)key.scancode)
+        {
+            return first;
+        }
+        if (binding.pos.kind == MIOPAN_SRC_KEY &&
+            binding.pos.code == (int)key.scancode)
+        {
+            return first + 1;
+        }
+    }
+    return -1;
+}
+
+/* Take a key as a direction.  False when it is not one. */
+bool NavigateByKey(const SDL_KeyboardEvent &key)
+{
+    if (!key.down)
+    {
+        /* By the key that took it: its binding may have changed since. */
+        for (int direction = 0; direction < 4; direction++)
+        {
+            if (g_rml.nav_held[kNavKeyboard][direction] &&
+                g_rml.nav_key[direction] == key.scancode)
+            {
+                SetNavHeld(direction, kNavKeyboard, false);
+                return true;
+            }
+        }
+        return false;
+    }
+    const int direction = KeyDirection(key);
+    if (direction < 0)
+    {
+        return false;
+    }
+    /* The repeats are RepeatNavigation()'s, so a key still down from walking
+     * when the menu opened moves nothing. */
+    if (!key.repeat)
+    {
+        g_rml.nav_key[direction] = key.scancode;
+        SetNavHeld(direction, kNavKeyboard, true);
+    }
+    return true;
+}
+
 /* Forget held directions without telling RmlUi: called when no menu wants the
  * controls, or the window has lost them. */
 void ClearNavigation()
 {
-    for (int direction = 0; direction < 4; direction++)
+    for (auto &source : g_rml.nav_held)
     {
-        g_rml.nav_dpad[direction] = false;
-        g_rml.nav_stick[direction] = false;
+        std::fill(std::begin(source), std::end(source), false);
     }
     g_rml.stick_x = 0.0f;
     g_rml.stick_y = 0.0f;
@@ -1057,6 +1141,10 @@ void DispatchEvent(const SDL_Event &event)
     {
         g_rml.using_pad = false;
         g_rml.using_mouse = false;
+        if (NavigateByKey(event.key))
+        {
+            break;
+        }
         const Rml::Input::KeyIdentifier key = ToRmlKey(event.key.key);
         if (!(event.key.repeat && IsActivationKey(key)))
         {
@@ -1065,6 +1153,10 @@ void DispatchEvent(const SDL_Event &event)
         break;
     }
     case SDL_EVENT_KEY_UP:
+        if (NavigateByKey(event.key))
+        {
+            break;
+        }
         context->ProcessKeyUp(ToRmlKey(event.key.key), KeyModifiers());
         break;
     case SDL_EVENT_TEXT_INPUT:
@@ -1078,7 +1170,7 @@ void DispatchEvent(const SDL_Event &event)
         const int direction = PadDirection(event.gbutton.button);
         if (direction >= 0)
         {
-            SetNavHeld(direction, true, event.gbutton.down);
+            SetNavHeld(direction, kNavDpad, event.gbutton.down);
             break;
         }
         const Rml::Input::KeyIdentifier key = PadKey(event.gbutton.button);

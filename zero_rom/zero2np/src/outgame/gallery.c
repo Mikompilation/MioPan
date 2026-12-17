@@ -347,6 +347,8 @@ static void GalleryViewPad(void)
 {
     GalleryViewMouse();
 
+    /* PORT: the stick too, as on the list before this; the ROM reads only the
+     * d-pad here. */
     if (gc->pic_step > GAL_PIC_LOAD_WAIT)                               /* 358 */
     {
         if (*paddat[1] == 1)                                            /* 363 */
@@ -355,7 +357,7 @@ static void GalleryViewPad(void)
             gc->anm_step = GAL_ANM_FADE_OUT;                            /* 365 */
             gc->next_place = GAL_PLACE_TOP;                             /* 366 */
         }
-        else if ((pad[0].one & 0x2000U) != 0)                           /* 367 */
+        else if ((pad[0].one & 0x2000U) != 0 || GetPadAnalogRpt(3) != 0)/* 367 */
         {
             gc->next_pic_no = gc->pic_no + 1;                           /* 369 */
             if (gc->next_pic_no >= gc->pic_max)                         /* 370 */
@@ -365,7 +367,7 @@ static void GalleryViewPad(void)
             gc->pic_step = GAL_PIC_FADE_OUT;                            /* 373 */
             SystemBankPlay(0, 1, 0, 0, (SND_3D_SET *)0, 0x3200, 0x1000);/* 374 */
         }
-        else if ((pad[0].one & 0x8000U) != 0)                           /* 377 */
+        else if ((pad[0].one & 0x8000U) != 0 || GetPadAnalogRpt(2) != 0)/* 377 */
         {
             gc->next_pic_no = gc->pic_no - 1;                           /* 378 */
             if (gc->next_pic_no < 0)                                    /* 379 */
