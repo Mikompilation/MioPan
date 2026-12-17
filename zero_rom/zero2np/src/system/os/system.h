@@ -38,6 +38,14 @@
  *  base); several of those sizes are exactly the per-file load budgets that
  *  DebugMemoryCheck() asserts against (e.g. EVENT_DATA..MSG_DATA == 0x50000,
  *  MSG_DATA..ROOM1_DATA == 0x3d000).
+ *
+ *  PORT: on the host these addresses are names, not places, and the sizes are
+ *  the PS2's, not limits (miopan/miopan_memory.h).  Every heap starts at its
+ *  size below and grows when it runs out (common/my_malloc.c); the room area
+ *  and the event and message paks have host blocks of their own, larger than
+ *  the gaps below, and each EE address resolves to wherever its region really
+ *  is.  Bound a load with MioPan_RegionSize(), never with the gap between two
+ *  of these.
  * ------------------------------------------------------------------------ */
 #define DEBUG_PROGRAM_ADDR   0x004d6c00      /* debug build program/heap base   */
 #define HEAP_AREA_ADDR       0x004d6c00      /* system heap   (0xc8000)         */
@@ -58,6 +66,14 @@
 #define EFFECT_WRK2_ADDR     0x01f05b00      /* effect work 2 (0x8c000)         */
 #define RELEASE_END_ADDR     0x01f91b00      /* end of release allocation       */
 #define STACK_ADDR           0x01fa0000      /* EE stack top                    */
+
+/* Devkit TOOL memory, above the retail console's 32 MB.  The ROM spells both
+ * as literals; the names are the port's.  InitSystemON() lays the debug heap
+ * here, and InitEffectSub() parks the 640x224 Z buffer here while a screen
+ * effect owns the frame (LocalCopyZtoBZ / LocalCopyBZtoZ). */
+#define DEBUG_HEAP_ADDR      0x03100000      /* mem_dbg heap  (0x1000000)       */
+#define DEBUG_HEAP_SIZE      0x01000000
+#define EFFECT_ZBUF_ADDR     0x05000000      /* Z-buffer stash (0x46000)        */
 
  /* --------------------------------------------------------------------------
   *  VIDEO MODE

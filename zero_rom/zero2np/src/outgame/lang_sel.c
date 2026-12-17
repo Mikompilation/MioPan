@@ -34,6 +34,7 @@
 #include "../system/os/system.h"            // GetLanguage / SetLanguage / SystemBankPlay
 #include "../system/pad/pad.h"              // paddat / GetPadAnalogRpt
 #include "../miopan/io/miopan_menu_mouse.h"  // the mouse in menus (port)
+#include "../miopan/miopan_memory.h"        // MIOPAN_RESIDENT_2D_ADDR (port)
 
 #include <stdint.h>                         // uintptr_t
 
@@ -42,13 +43,17 @@
 /* The per-language flag/name pak.  0x1162 == 4450. */
 #define LANGSEL_TEX_PK2     0x1162
 
-/* The outgame heap.  Created here and used by every outgame screen after. */
-#define OL_LOAD_HEAP_ADDR   ((void *)0x5a6c00)
+/* The outgame heap.  Created here and used by every outgame screen after.
+ * The ROM spells the base as a literal, 0x5a6c00: MODEL_HEAP_ADDR. */
+#define OL_LOAD_HEAP_ADDR   ((void *)MODEL_HEAP_ADDR)
 #define OL_LOAD_HEAP_SIZE   0x7a8000
 
-/* Where the two language data files land.  Fixed addresses, not heap. */
-#define LANG_MSG_ADDR       0x1e79b00
-#define LANG_FONT_ADDR      0xd9ec00
+/* Where the two language data files land.  Fixed addresses, not heap; the
+ * ROM's literals are PACKET2D_ADDR (0x1e79b00) and MSG_DATA_ADDR (0xd9ec00),
+ * the same two places init_Boot_Init() loads them to.  PORT: the first is the
+ * resident 2D pak's own region on the host -- see MIOPAN_RESIDENT_2D_ADDR. */
+#define LANG_MSG_ADDR       MIOPAN_RESIDENT_2D_ADDR
+#define LANG_FONT_ADDR      MSG_DATA_ADDR
 
 /* LANG_SEL_CTRL::step */
 #define LS_MEM_GET      0

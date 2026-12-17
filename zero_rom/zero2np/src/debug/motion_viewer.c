@@ -73,7 +73,7 @@
 #include "../graphics/motion/mdlwork.h"          // ANI_CTRL / SendEneVram / DrawEneSubObj
 #include "../graphics/motion/mim.h"              // mimSetVertex
 #include "../graphics/motion/motion.h"           // motInitAniCtrlMalloc / motSetCoordFrame
-#include "../system/os/system.h"                 // GetPALMode
+#include "../system/os/system.h"                 // GetPALMode / MODEL_HEAP_ADDR
 #include "../system/pad/pad.h"                   // paddat / GetPadAnalogRpt
 
 #include <math.h>
@@ -732,8 +732,8 @@ void MotionViewerInit(void)
 
     /* The out-game heap, the same block and size scn_test.c claims (293-294).
      * Everything below -- the two loader slots and the animation work area --
-     * comes out of this. */
-    ol_loadHeapReset((void *)0x5a6c00, 0x7a8000);
+     * comes out of this.  (The ROM spells the base as 0x5a6c00.) */
+    ol_loadHeapReset((void *)MODEL_HEAP_ADDR, 0x7a8000);
     ol_load.Init();
 }
 

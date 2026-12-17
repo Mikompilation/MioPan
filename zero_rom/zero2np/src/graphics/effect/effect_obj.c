@@ -65,6 +65,7 @@
 #include "../../common/utility.h"
 #include "../../common/variable.h"              /* sys_wrk */
 #include "../../miopan/miopan_memory.h"         /* MioPan_GetHostPointer */
+#include "../../system/os/system.h"             /* EFFECT_WRK1_ADDR */
 #include "../../miopan/rendering/miopan_renderer.h"
 #include "../../sdk/libvu0.h"
 
@@ -3231,10 +3232,11 @@ void SetCameraFlash(EFFECT_CONT *ec)
     if (ec->cnt == 0)                                           /* 3571 */
     {
         LocalCopyLtoB(0, 0, ((sys_wrk.count + 1) & 1) * 0x1180); /* 3572 */
-        /* 0x1e79b00 is an EE memory-map constant inside the emulated window,
-           so it has to be translated -- EffImageHalf32() writes 320x448 words
-           through it.  effect_scr.c's SetOverRap() does the same. */
-        EffImageHalf32((u_int *)MioPan_GetHostPointer(0x1e79b00),
+        /* EFFECT_WRK1_ADDR (the ROM spells it 0x1e79b00) is an EE memory-map
+           constant, so it has to be translated -- EffImageHalf32() writes
+           320x448 words through it.  effect_scr.c's SetOverRap() does the
+           same. */
+        EffImageHalf32((u_int *)MioPan_GetHostPointer(EFFECT_WRK1_ADDR),
                        0x280, 0x1c0);                           /* 3574 */
     }
 
