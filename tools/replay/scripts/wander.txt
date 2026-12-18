@@ -1,0 +1,29 @@
+# Go a long way, look through the camera now and then, and stay out of the
+# menus: the one to try for ghosts and fights.  See walk.txt for the format.
+
+boot  30    100000  cross tap=40
+boot  50    100000  left tap=40
+boot  60    100000  start tap=90
+
+# Straight runs in changing directions find doors; circles get round corners.
+play  30    300     lx=127 ly=0 square
+play  300   600     lx=255 ly=127 square
+play  600   900     square turn=200
+play  900   1200    lx=127 ly=255 square
+play  1200  1500    lx=0 ly=127 square
+play  1500  1900    square turn=240
+
+# The camera: raise, sweep round, shoot, lower.
+play  1920  1924    circle
+play  1940  2500    lx=215 ly=127
+play  1950  2500    r1 tap=45
+play  2520  2524    circle
+
+play  2550  2900    lx=40 ly=40 square
+play  2900  3300    lx=215 ly=215 square
+play  3300  3900    square turn=300
+play  3900  4300    lx=215 ly=40 square
+play  4300  4700    lx=40 ly=215 square
+play  4700  9000    square turn=170
+
+play  0     100000  cross tap=47

@@ -38,6 +38,8 @@
 #include "ee_iop_q.h"               // ReqQueryLoadCancel (IOP query layer)
 #include "cmp_eeiop.h"              // EE-side decode path (compressed files)
 #include "../../miopan/io/miopan_fileload.h" // MioPan_FileLoadServe (PC host loader)
+#include "../../miopan/os/miopan_time.h"     // MioPan_Sleep
+#include "../../miopan/replay/miopan_replay.h" // the loader's gate
 #include "../../common/utility2.h"  // PRINT_ASSERT + SetAssertPreMessage / PrintAssertReal + GetAlignUp
 
 // ──────────────────────────────────────────────────────────────────────
@@ -172,7 +174,9 @@ void FileLoadReqEEWait(int file_no, void *adrs)
 
     this_thread_id = GetThreadId();
     FileLoadReqEE(file_no, adrs, 10, _intr_wait_load_func, &this_thread_id);
+    MioPan_ReplayGateOpen();                /* PORT: see FileLoadReplayBarrier() */
     SleepThread();
+    FileLoadReplayBarrier();
 }
 
 // ──────────────────────────────────────────────────────────────────────
@@ -193,7 +197,9 @@ static void FileLoadCancelWaitSub(int i)
             cmp_eeiopCancel();
         }
         ResumeThread(load_th_idx);
+        MioPan_ReplayGateOpen();            /* PORT: see FileLoadReplayBarrier() */
         SleepThread();
+        FileLoadReplayBarrier();
         return;
     }
 
@@ -399,7 +405,9 @@ FILE_LOAD_ENUM FileLoadCancelAll(void)
         cmp_eeiopCancel();
     }
     ResumeThread(load_th_idx);
+    MioPan_ReplayGateOpen();                /* PORT: see FileLoadReplayBarrier() */
     SleepThread();
+    FileLoadReplayBarrier();
     printf("FileLoadCancelAll End()\n");
     return FILE_LOAD_OK;
 }
@@ -481,6 +489,46 @@ int AllFileLoadIsEnd(void)
     ResumeThread(load_th_idx);
 
     return (yet < 1);
+}
+
+// ──────────────────────────────────────────────────────────────────────
+// PORT: not ROM.  How long a file takes is the one thing about this module two
+// runs do not agree on, and its callbacks run game code in the middle of
+// whatever tick they land in.  While a recording or a replay runs, the loader
+// is held at a gate during the tick; here, between ticks, it is let through
+// until nothing is queued and the last callback has returned.  The three
+// places that sleep until the loader is done open the gate themselves.
+
+void FileLoadReplayBarrier(void)
+{
+    unsigned int served;
+    int          waited;
+    int          idle;
+
+    if (MioPan_ReplayActive() == 0)
+    {
+        return;
+    }
+
+    MioPan_ReplayGateOpen();
+    for (waited = 0, idle = 0; idle == 0; waited++)
+    {
+        // A callback may queue the next file, so "empty" only counts if the
+        // loader neither was nor became busy while it was being asked.
+        served = MioPan_ReplayLoaderServed();
+        idle   = MioPan_ReplayLoaderBusy() == 0 && file_load_sys.yet_files == 0 &&
+                 MioPan_ReplayLoaderBusy() == 0 && served == MioPan_ReplayLoaderServed();
+        if (idle == 0)
+        {
+            MioPan_Sleep(1);
+        }
+        if (waited == 30000)
+        {
+            printf("FileLoadReplayBarrier: still waiting for %d files\n",
+                   file_load_sys.yet_files);
+        }
+    }
+    MioPan_ReplayGateClose();
 }
 
 // ──────────────────────────────────────────────────────────────────────
@@ -748,6 +796,7 @@ static void thFileLoad(void *dummy)
     for (;;)
     {
         WaitSema(load_req_sema_id);
+        MioPan_ReplayLoaderEnter();         /* PORT: see FileLoadReplayBarrier() */
 
         // Everything from here to the end of rpcFileLoadReqSub() reads queue
         // entries, and FileLoadReq() reorders them (SwapFileLoadWrk moves the
@@ -889,6 +938,7 @@ cancel_done:
         {
             (*done_func)(done_buffer, done_arg);
         }
+        MioPan_ReplayLoaderLeave();
     }
 }
 

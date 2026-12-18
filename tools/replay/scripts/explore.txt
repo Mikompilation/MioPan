@@ -1,0 +1,46 @@
+# Wander, look through the camera and take pictures, open the menu and the map,
+# and press at whatever is in the way.  Meant for any chapter: what it meets
+# differs, that two playbacks meet the same does not.  See walk.txt for the
+# format.
+
+boot  30    100000  cross tap=40
+boot  50    100000  left tap=40
+boot  60    100000  start tap=90
+
+# Wander: wide circles that drift, so walls and doors are met.
+play  30    600     square turn=150
+play  600   900     lx=127 ly=0 square
+play  900   1100    lx=255 ly=90 square
+
+# Through the camera: raise it, look about, take pictures, lower it.
+play  1120  1124    circle
+play  1150  1400    lx=200 ly=127
+play  1160  1420    r1 tap=50
+play  1180  1420    cross tap=50
+play  1400  1500    lx=60 ly=170
+play  1520  1524    circle
+
+# The menu and back, the pause screen and back, the map and back.
+play  1600  1602    triangle
+play  1640  1700    triangle tap=20
+play  1720  1722    start
+play  1760  1762    start
+play  1800  1802    select
+play  1840  1890    triangle tap=20
+
+# Wander again, the other way, the stick only half over.
+play  1900  2400    turn=220
+play  2400  2700    lx=0 ly=127 square
+play  2700  3600    square turn=110
+
+# And the camera again, for longer.
+play  3700  3704    circle
+play  3720  4300    lx=215 ly=127
+play  3720  4300    r1 tap=45
+play  3735  4300    cross tap=45
+play  4320  4324    circle
+play  4350  9000    square turn=170
+
+# Doors, items and messages; not in the menus, where it would choose things.
+play  0     1590    cross tap=70
+play  1950  100000  cross tap=70

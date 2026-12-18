@@ -55,6 +55,7 @@
 #include "../system/eeiop/sndbank.h"            /* SndBank*                  */
 
 #include "map/MapSp.h"                          /* MapSpMovi* / GetReelPos   */
+#include "../miopan/replay/miopan_replay.h"      /* MioPan_ReplayValue       */
 
 /* The GS block the decoder writes its RGB32 output into, and that Draw() then
  * samples.  Same page ingame.c's pause capture uses (INGAME_CAPTURE_ADRS) --
@@ -219,7 +220,9 @@ int CMovieRoom::PlayFilm(void)                                          /* 113 *
 
     if (mPreloadFlg == 0)               return 0;                       /* 156 */
 
-    if (playPssIsReady() == 0)          return 0;                       /* 159 */
+    int ready = playPssIsReady();                                       /* 159 */
+    MioPan_ReplayValue(MIOPAN_REPLAY_MOVIE_READY, &ready, sizeof(ready)); /* PORT */
+    if (ready == 0)                     return 0;
 
     if (SndBankIsReady(mBankNo) == 0)   return 0;                       /* 162 */
 
@@ -310,7 +313,9 @@ int CMovieRoom::Work(void)                                              /* 225 *
 
         MapSpMoviProc();                                                /* 233 */
 
-        return (playPssMain(&ing_rsrcs, MOVIE_ROOM_VRAM_ADRS) != 0);    /* 235 */
+        int end = playPssMain(&ing_rsrcs, MOVIE_ROOM_VRAM_ADRS);        /* 235 */
+        MioPan_ReplayValue(MIOPAN_REPLAY_MOVIE, &end, sizeof(end));     /* PORT */
+        return (end != 0);
     }
 
     return 1;                                                           /* 238 */

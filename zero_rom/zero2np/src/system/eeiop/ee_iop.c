@@ -40,6 +40,7 @@
 #include "../../sdk/sif.h"          /* sceSifAllocSysMemory               */
 #include "../../sdk/sifdev.h"       /* the loadfile / iopheap family      */
 #include "../../sdk/sifrpc.h"       /* sceSifBindRpc / sceSifCallRpc      */
+#include "../../miopan/replay/miopan_replay.h" /* MioPan_ReplayValue     */
 
 /* PORT: gate on the IOP bring-up.  Everything under it is the ROM's own code
  * and is still compiled and type-checked, but on the host it can only fail --
@@ -279,6 +280,16 @@ void ee_iopMain(void)
     WaitMainRpc();                                                           /* 259 */
 
     iop_ret = *(IOP_RET_STATUS *)iop_ret_buffer;                             /* 261, 263 */
+    /* PORT: how far the sound threads had got is not the game's to decide. */
+    MioPan_ReplayValue(MIOPAN_REPLAY_IOP, &iop_ret, sizeof(iop_ret));
+    if (MioPan_ReplayPlaying() != 0)
+    {
+        /* The game is following the recorded sound threads, so the live ones
+         * must not be given its commands: they are somewhere else, and one
+         * told to reuse a stream it has not finished with stops for good.  A
+         * playback is silent. */
+        iopCommandFrameInit();
+    }
 
     iopCommandRegister(IOP_COM_END, (char *)0, 0);                           /* 267 */
 

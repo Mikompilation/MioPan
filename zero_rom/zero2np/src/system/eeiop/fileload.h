@@ -74,6 +74,10 @@ int   FileLoadIsEnd(int id);
 int   FileLoadIsEnd2(int file_no, void *adrs);
 int   AllFileLoadIsEnd(void);
 
+/* PORT: between two ticks of a recording or a replay, let the loader finish
+ * everything asked for so far (miopan/replay/).  Does nothing otherwise. */
+void  FileLoadReplayBarrier(void);
+
 /* ---- cancel ----------------------------------------------------------- */
 FILE_LOAD_ENUM FileLoadCancel(int id, FILE_LOAD_CALLBACK func, void *arg);
 FILE_LOAD_ENUM FileLoadCancel2(int file_no, void *adrs, FILE_LOAD_CALLBACK func, void *arg);

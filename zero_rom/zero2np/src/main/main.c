@@ -34,6 +34,7 @@
 #include "../miopan/io/miopan_log.h"     // MioPan_LogInit
 #include "../miopan/miopan_ui/miopan_rml_gamefiles.h" // MioPan_RmlGameFilesTick
 #include "../miopan/rendering/miopan_renderer.h"
+#include "../miopan/replay/miopan_replay.h"   // MioPan_ReplayBeginTick / EndTick
 #include "../outgame/logo.h"        // InitLogo
 #include "../outgame/option.h"      // InitOptionSetup
 #include "../outgame/title.h"       // TitleInit
@@ -127,7 +128,10 @@ SDL_AppResult SDL_AppIterate(void *appstate)
     /* The background pause skips ticks rather than holding inside one. */
     if (MioPan_RendererHoldInBackground() == 0)
     {
+        MioPan_ReplayBeginTick();
         GPhaseSysMain();
+        FileLoadReplayBarrier();
+        MioPan_ReplayEndTick();
     }
     return SDL_APP_CONTINUE;
 }

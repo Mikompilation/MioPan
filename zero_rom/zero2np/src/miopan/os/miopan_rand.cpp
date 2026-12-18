@@ -36,4 +36,9 @@ void MioPan_SRand(unsigned long long seed)
     g_rand_state = seed ? (Uint64)seed : SDL_GetPerformanceCounter();
 }
 
+unsigned long long MioPan_RandState(void)
+{
+    return (unsigned long long)g_rand_state;
+}
+
 } // extern "C"

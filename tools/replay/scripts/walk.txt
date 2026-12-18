@@ -1,0 +1,20 @@
+# <boot|play> <from tick> <to tick> <buttons...> [tap=<ticks>] [turn=<ticks>]
+#                                   [lx= ly= rx= ry= <0..255>]
+#
+# "boot" lines run until normal play is first reached, counted from the start;
+# "play" lines from then on, counted from there.  tap presses for two ticks in
+# every <ticks>; turn takes the left stick round once in <ticks>.
+
+# Through the language choice and the notices, then skip movies and messages.
+# The memory card question answers "No" unless left is pressed first.
+boot  30   100000  cross tap=40
+boot  50   100000  left tap=40
+boot  60   100000  start tap=90
+
+# Run in circles: straight on only finds a wall.
+play  60   500     square turn=90
+# Stand, then walk the other way about.
+play  560  700     lx=40 ly=60
+play  700  900     lx=220 ly=200 square
+# Messages met on the way.
+play  0    100000  cross tap=70

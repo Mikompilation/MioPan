@@ -27,6 +27,7 @@
 #include "../../common/utility2.h"              // PRINT_ASSERT
 #include "../../common/variable.h"              // pad, key_now
 #include "../../miopan/os/miopan_time.h"        // MioPan_GetPerformanceCounter
+#include "../../miopan/replay/miopan_replay.h"  // MioPan_ReplayValue
 #include "../../sdk/sifdev.h"                   // sceSif*IopHeap / QueryFree
 #include "../../system/eeiop/ee_iop_q.h"        // ReqQuerySPUTransCore*
 #include "../../system/eeiop/snd.h"             // SndGetGroupVolume
@@ -320,6 +321,7 @@ int PlayMovie(void)                                                     /* 145 *
     gra3dUseScratchpad(0);                                              /* 183 */
 
     ret = playPssMain(&rsrcs, MOVIE_VRAM_ADRS);                         /* 185 */
+    MioPan_ReplayValue(MIOPAN_REPLAY_MOVIE, &ret, sizeof(ret));         /* PORT */
 
     if (playPssAlreadySendImage() != 0)                                 /* 186 */
     {

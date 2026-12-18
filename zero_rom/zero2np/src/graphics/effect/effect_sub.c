@@ -34,6 +34,7 @@
 #include "../graph3d/gra3d.h"                   /* gra3dGetCamera */
 #include "../../miopan/miopan_memory.h"         /* MioPan_GetHostPointer */
 #include "../../miopan/miopan_profiler.h"
+#include "../../miopan/replay/miopan_replay.h"  /* MioPan_ReplayValue */
 #include "../../miopan/rendering/miopan_renderer.h"
 #include "../../sdk/eekernel.h"                 /* FlushCache */
 #include "../../sdk/libdma.h"                   /* sceDmaGetChan / sceDmaChan */
@@ -535,8 +536,9 @@ void CheckPointDepth(PP_JUDGE *ppj)
              * is.  Only when it has no answer does the ROM's read-back below
              * run -- and that always reports "clear", which is the degradation
              * this replaces. */
-            const int occluded = MioPan_RendererQueryPointOccluded(
+            int occluded = MioPan_RendererQueryPointOccluded(
                 slot_base + i, ppj->p[i]);
+            MioPan_ReplayValue(MIOPAN_REPLAY_DEPTH, &occluded, sizeof(occluded));
             if (occluded != MIOPAN_DEPTH_PROBE_UNAVAILABLE)
             {
                 ppj->result[i] = (occluded == 0);

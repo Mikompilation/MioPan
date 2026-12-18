@@ -1,0 +1,273 @@
+# Plan: a 60 Hz simulation step that scales to any rate
+
+Status: **stage 0 is built and passes; stages 1-7 are not started.** Written
+2026-12-18 from reading the code. Paths are relative to `zero_rom/zero2np/src/`.
+
+This revisits "Option 1" in `SKILL.md` Part 5, which was rejected because it
+meant rescaling timing constants across the whole game. This design does not
+rescale them: authored constants and integer timers stay in original frames.
+
+## Goal
+
+- Mio, ghosts, cameras, aiming and effects really simulate at 60 Hz.
+- 60 is a setting, not an assumption: the same code runs at 72, 120, 144 or a
+  variable rate.
+- At the original rate the game behaves exactly as it does today, and that is
+  checked by a test rather than by eye.
+
+## The design
+
+One **original frame** (OF) is the game's native tick: two fields, 1/30 s in
+NTSC, 1/25 s in PAL. Each tick covers a *step* of `0 < step <= 1` OF. The host
+gives the game two views of it:
+
+| | Meaning | At 30 | At 60 | At 144 |
+|---|---|---|---|---|
+| `StepDelta()` | fraction of an OF this tick covers | 1 | 0.5 | ~0.208 |
+| `StepFrame()` | did this tick complete a whole OF? | always 1 | every 2nd tick | about every 5th |
+
+Every piece of per-tick code then belongs to one of three classes:
+
+1. **Continuous** -- positions, angles, poses, camera easing. Runs every tick,
+   scaled by `StepDelta()`.
+2. **Discrete** -- AI opcodes, event scripts, integer timers, random rolls,
+   damage, one-shot sounds. Runs only when `StepFrame()` is set, **unchanged**.
+3. **Draw** -- must submit every tick, but may only advance its own counters
+   when `StepFrame()` is set.
+
+Why this shape:
+
+- `if (timer == 20)` and `timer++` stay correct at any rate when they sit in
+  discrete code. Nothing becomes a fractional counter, so durations are right
+  by construction and nothing double-fires.
+- Random rolls happen as often as they always did.
+- The existing `GetPALMode()` adjustments stay as they are. They describe an OF
+  in PAL, and the step multiplies on top.
+- Nothing in it mentions 60. Going faster changes the clock, not game code.
+
+The ROM already has this shape in one place: `SceneEffectMain()`
+(`graphics/scene/scene_effect.c:582`) runs once per whole frame crossed.
+
+### Rules
+
+- **Step is fixed point** (units of 1/65536 OF), with the remainder carried, so
+  60 Hz is exactly one half and nothing drifts over a long session.
+- **`step` never exceeds 1.** If the machine cannot keep up, a tick simply
+  covers more: a 60 Hz game that misses a field takes a step of 1, which is
+  today's 30 Hz behaviour at the right speed. Below 30 it slows down, as now.
+- **Rates are per phase.** Only phases on an allowlist run fast. Everything
+  else keeps a step of 1 and two fields, exactly as today. Menus, puzzles,
+  album and saving therefore cannot regress while play is being converted.
+- **Phase changes commit only on a whole OF** (`GPhaseSysMain()`,
+  `main/gphase.c:597`), so every init/first-update pair stays aligned.
+- **Movies are native at one field** (`SetVBlankWaitNum(1)` in `PlayMovie()`),
+  so step is `elapsed fields / native fields`, never "elapsed / 2".
+
+### Helpers (new: `miopan/os/miopan_step.{h,cpp}`)
+
+| Original | Converted |
+|---|---|
+| `pos += v` | `pos += v * StepDelta()` |
+| `x += (to - x) * k` | `x += (to - x) * StepEase(k)` = `1 - pow(1 - k, step)` |
+| `v *= k` | `v *= StepDecay(k)` = `pow(k, step)` |
+| `n++`, `if (n == N)`, `GetRndSP()` | unchanged, inside `if (StepFrame())` |
+
+With a step of 1 each helper must return the original value **exactly**, by an
+early return, so the original rate stays bit-identical.
+
+## What the code already gives us
+
+| System | Where | State |
+|---|---|---|
+| Animation | `motAddFrame()` `graphics/motion/motion.c:871` | Fractional accumulator with catch-up. One multiply. |
+| Animation events | `motAniTimerCodeExec()` `graphics/motion/anicode.c:95` | `<=` test, then cleared. Cannot double-fire. |
+| Mio's speed | `movGetMoveval()` `graphics/motion/mdlact.c:599` | From a table indexed by whole frame, so two half steps sum to the original step. |
+| Ghost movement | `EneMoveCtrl()` `ingame/enemy/enemy.c:2545` | Separate from decisions and already rate-scaled (`ani_reso / 200`). |
+| Ghost decisions | `EneRule()` `ingame/enemy/enemy.c:2296` | Calls them separately, so they can be gated as they are. |
+| Map cameras | `ingame/camera/map_camera.c` | Four-corner camera is a function of position. |
+| Mouse and gyro aim | `MioPan_InputAimLook()` | Already distance, not rate. Must not be scaled. |
+
+## Size
+
+Pattern counts in game code with comments stripped, excluding `miopan/`,
+`sdk/`, `debug/` and the IOP side. They are search hits, not a work list:
+
+| | All | effect | plyr | enemy | camera | photo | map |
+|---|---|---|---|---|---|---|---|
+| Counter steps | 439 | 83 | 76 | 30 | 7 | 35 | 15 |
+| Decimal steps | 217 | 134 | 18 | 23 | 11 | 9 | 5 |
+| Exact/modulo frame tests | 190 | 54 | 25 | 22 | 6 | 12 | 6 |
+
+Counters and exact tests mostly end up gated, not rewritten. The decimal steps
+need a decision each, and **effects hold well over half of them**. Effects are
+the largest part of this project, not Mio or the ghosts.
+
+## Stages
+
+Each stage lands on its own with the original rate still the default.
+
+### 0. Safety net
+
+- Record and replay input per OF, with a fixed random seed.
+- At each whole OF, log a hash and key values: Mio, sister, ghost slots, event
+  state, timers, random state.
+- Compare runs at 30, 60, 144 and a randomly varying step.
+
+**Done when** two 30 Hz replays of the same recording match exactly. If they
+do not, find out why first (file loading and audio replies arrive from other
+threads), because every later stage depends on this comparison.
+
+**Built 2026-12-18.** `miopan/replay/` records and replays, `tools/replay/`
+drives it:
+
+```
+python tools/replay/replay.py record fight --chapter 8 \
+       --script tools/replay/scripts/wander.txt --ticks 6000 --fast
+python tools/replay/replay.py check fight --fast
+```
+
+How it works, and what later stages have to keep true:
+
+- **Only what comes from outside is recorded**, through `MioPan_ReplayValue()`:
+  pad, mouse and gyro look, the IOP status block, movie end, depth-probe
+  answers, the calendar. Anything new the simulation learns from a clock, a
+  thread or the GPU has to go through it too.
+- **Files land between ticks.** The loader thread fires game callbacks
+  mid-tick, so it is held at a gate and drained by `FileLoadReplayBarrier()`.
+- **A replay is silent.** The game follows the recorded IOP status, so the live
+  sound threads get no commands. With them, a stream was reused before it was
+  free and the IOP stopped for good.
+- **Values are matched by order within a tick.** Stage 1 must key them to the
+  original frame instead, so a 60 Hz run can read a 30 Hz recording.
+- The state log has readable columns plus a hash of each block in
+  `save_game_data[]`.
+
+Checked: 8 chapters of 6,278 ticks each, recorded once and replayed twice, all
+244 columns equal, with doors, two fights, a death and a movie; six shorter
+ones recorded at normal speed with live sound and replayed flat out. Changing
+the stick in one tick of a recording was reported at that tick.
+
+Not covered: cutscenes driven by `GID_STORY_SCENE`, puzzles, saving, Mission
+Mode, and menus used with the mouse pointer, which is not recorded.
+
+It found one port bug: `sceVu0ScaleVectorXYZ()` did not store W, which left
+stack contents in `plyr_wrk.spd[3]` during animation blends (fixed).
+
+### 1. The clock
+
+- Add the step module; have `vfunc()` (`system/os/system.c:9775`) wait the
+  phase's field count and publish the step.
+- Phase allowlist (empty) and the whole-OF commit rule in `GPhaseSysMain()`.
+- Split the uses of `sys_wrk.count`. It stays per tick, because nearly all of
+  them pick a frame buffer. Move the time uses to an OF counter: cloth wind,
+  rope wind (two) and ghost texture animation (`accessory.c:943`, `:1349`,
+  `:1359`, `mdlwork.c:541`).
+
+**Done when** the stage 0 comparison is identical to before the change.
+
+### 2. Input
+
+- Discrete code keeps reading `pad[]`. On ticks that do not complete an OF,
+  `one` and `rpt` read 0 and hold counts do not advance. A press between whole
+  OFs is latched for the next one, so it is neither lost nor seen twice.
+- Stick, mouse and gyro values are fresh every tick.
+- `PadInfoTmpSave()` (quick-turn history) is discrete.
+
+Button presses therefore keep today's timing at first. The shutter is the one
+worth a dedicated fast path later (stage 7).
+
+### 3. Draw path safe to run every tick
+
+Allow `GID_STORY_NORMAL` at 60 with **all** logic gated. The picture should
+look like the 30 Hz game, drawn twice.
+
+- `IngameDrawSub()` (`ingame/ingame.c:635`): gate the advancing half of
+  `FadeMain()`, `CallVibrate()`, `EvDispMain()`, `MisDispTimeProc()`,
+  `EneDmgMain()`, `EneHitEffectMain()` and the `Run*` / `Set*` screen effects;
+  keep the drawing half per tick.
+- One-frame effect requests must survive until the next whole OF, or anything
+  requested by gated code flickers at 30 Hz.
+- Blur and overlap blend with a saved earlier picture. Refresh that picture
+  only on a whole OF, so trails keep their length at any rate.
+- Gate `SndMain()`; keep the rest of `ee_iopMain()` per tick so queued commands
+  still go out.
+- Add a debug check that compares the draw list of a whole-OF tick with the
+  next one and names anything missing. That catches flicker without playing
+  every scene.
+
+**Done when** the check is clean and discrete state matches the 30 Hz replay
+exactly. This is the stage that proves the approach.
+
+### 4. Mio, cameras and aiming
+
+- Pose, root motion, turning, `PlyrPosSet()` and wall collision per tick.
+- `cam_cng_tm`, mode changes and stamina stay discrete. The rapid turn mixes
+  both: rotation per tick, its countdown (`mloop`) in OFs.
+- Finder, first-person and third-person cameras, using `StepEase()` for the
+  `TP_*_EASE` constants. `event_camera.c:412` needs a fractional frame.
+- Stick aim scales by step; mouse and gyro do not.
+- `bpos` ("position last tick") needs a ruling per reader. `sister.c` uses it
+  for mutual collision, which stays per tick; the candle sway in
+  `ingame_effect.c` uses it as a speed, which must be divided by step.
+
+**Done when** walking, running and turning cover the same ground at each rate,
+and walls and door triggers behave the same on a scripted route.
+
+### 5. Ghosts, sister, cloth
+
+- Split `EnemyWrkOne()`: movement, pose and effect anchors per tick; the script
+  interpreters (`EneAlgCtrl()`, `EneBlinkCtrl()`), damage, recovery and timers
+  discrete. Some opcodes move the ghost themselves (`enemy_act.c:933`, `:1136`,
+  `:2463`, `:3154`, `:3358`) and need converting one by one.
+- **Do not reuse `ew->reso` as the step.** The script resets it to 1 and uses
+  it for slow motion. Multiply by `StepDelta()` beside it.
+- Ropes and cloth stay on their original step, since stiffness depends on step
+  size. Between whole OFs, blend the last two results relative to the bone they
+  hang from. The 60-unit / 0.3-radian teleport test stays valid that way.
+
+**Done when** the same fight replay gives the same attacks and damage at each
+rate, and ghost paths agree within a small tolerance.
+
+### 6. Effects, then the other phases
+
+- Effects file by file: particles, flames, haze, butterflies, damage effects.
+  Spawning is discrete; motion and fading are continuous.
+- Then allowlist, in order: damage, ghost death, door opening, photo,
+  cutscenes, menus, puzzles.
+- Cutscenes need `FodNextFrame()` split. The fractional frame exists, but the
+  effect stream advances one record per call, so it must step per whole frame,
+  with camera data blended between frames and never across a cut.
+
+**60 Hz becomes a public option here**, once normal play, damage, ghost death,
+doors and photo are done. Cutscenes and menus gain least and can follow.
+
+### 7. Beyond 60
+
+- Replace the field wait with a tick clock that takes its step from elapsed
+  time, smoothed and locked to the display.
+- Keep simulation rate and display rate separate, with the existing presenter
+  filling the gap. Simulate at the display rate when the work fits, otherwise
+  at a fraction of it: on a 240 Hz display, 120 Hz plus interpolation.
+- When the two rates match, present directly, with no interpolation delay.
+- Give the shutter its fast path, so a photo uses the tick it was pressed on.
+
+**Done when** the randomly varying step passes every earlier comparison.
+
+## Risks
+
+| Risk | Answer |
+|---|---|
+| Discrete code that also draws: flicker | Draw-list check, stage 3. Few direct draw calls were found in player, enemy, camera, event and map code (about 18). |
+| Half-converted objects judder: they move on one tick and stand on the next | Expected until stage 6. Keep 60 behind a debug switch until then. |
+| Wall sliding changes with smaller steps. `MapHitCheck()` resolves by pushing out, up to 4 passes, then rewinds. | Compare routes in stage 4. If it differs in play, collide on whole OFs only. |
+| Photo damage depends on exact timing | Keep judgement discrete until stage 7. |
+| CPU cost: game work runs twice as often | Release measured ~3.4 ms a tick in one room, so 60 is easy and 240 is marginal. Debug had rooms above 15 ms, which will fall back to 30. |
+| Drift from the ROM reconstruction | Mark each change `PORT:`. A step of 1 stays bit-identical, so ROM comparisons still hold. |
+
+## Decision points
+
+1. **After stage 3:** if the draw path cannot be made clean at a reasonable
+   cost, stop. Interpolation stays, and little is lost.
+2. **After stage 4:** play it. Mio, camera and aiming are where the added
+   responsiveness should be felt. If it is not worth it there, stages 5 and 6
+   will not change that.

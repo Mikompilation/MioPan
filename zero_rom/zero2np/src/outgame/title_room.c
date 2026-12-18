@@ -100,6 +100,7 @@
 #include "../main/phasefunc.h"                  // init_Title_Mode / pre_Title_Mode / end_Title_Mode
 #include "../miopan/miopan_config.h"            // miopan_config.title
 #include "../miopan/os/miopan_time.h"           // MioPan_GetPerformanceCounter
+#include "../miopan/replay/miopan_replay.h"     // MioPan_ReplayValue
 #include "../system/eeiop/cddat.h"              // GetFileSize / BGM* / KAN*
 #include "../system/eeiop/stream_auto.h"        // StreamAutoPlay / FadeOut / IsPlaying / Fade
 
@@ -861,6 +862,7 @@ static unsigned int TitleRoomRandom(void)
     if (x == 0)
     {
         x = MioPan_GetPerformanceCounter() | 1;
+        MioPan_ReplayValue(MIOPAN_REPLAY_TITLE_ROOM, &x, sizeof(x));
     }
     x ^= x >> 12;
     x ^= x << 25;
@@ -1375,6 +1377,7 @@ GPHASE_ENUM pre_TitleRoom_Mode(GPHASE_ENUM dummy)
         {
             dt = TITLE_ROOM_MAX_STEP;
         }
+        MioPan_ReplayValue(MIOPAN_REPLAY_TITLE_ROOM, &dt, sizeof(dt));
         title_room.last_tick = now;
     }
 

@@ -236,6 +236,10 @@ are live instead:
 | 2 | Sim stays 30, present at N with camera reprojection | **Chosen** |
 | 3 | Option 2 + interpolated skeletons | Later, optional |
 
+**Option 1 is being revisited in a form that rescales no constants: see
+`60hz-step-plan.md` beside this file.  Its stage 0, record and replay
+(`tools/replay/`), is built, and checks any change to the simulation.**
+
 **Option 1 was rejected on decompilation grounds, not performance.** It rewrites
 timing constants across ~436 TUs and permanently forks the reconstruction away
 from the ROM. In a matching decomp that is unrecoverable damage. It also changes

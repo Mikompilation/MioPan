@@ -11,6 +11,7 @@
 #include "libpad.h"
 
 #include "../miopan/io/miopan_input.h"
+#include "../miopan/replay/miopan_replay.h"
 
 #define MIOPAN_PAD_LOGICAL_COUNT MIOPAN_PAD_BUTTON_COUNT
 #define MIOPAN_STICK_COUNT       MIOPAN_PAD_STICK_COUNT
@@ -128,6 +129,8 @@ int scePadRead(int port, int slot, unsigned char *rdata)
             : MioPan_InputButtonPressure(button);
     }
 
+    MioPan_ReplayScriptPad(rdata);
+    MioPan_ReplayValue(MIOPAN_REPLAY_PAD, rdata, 32);
     return 1;
 }
 

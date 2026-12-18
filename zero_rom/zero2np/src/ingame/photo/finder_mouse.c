@@ -25,6 +25,7 @@
 #include "../../main/gphase.h"                  /* GPhaseIsActive              */
 #include "../../miopan/io/miopan_input.h"       /* the mouse's own state       */
 #include "../../miopan/miopan_config.h"         /* [game] finder_mouse         */
+#include "../../miopan/replay/miopan_replay.h"  /* MioPan_ReplayValue          */
 #include "../../system/pad/pad.h"               /* paddat                      */
 #include "finder_dpad.h"                        /* FinderFilmStep              */
 
@@ -181,6 +182,7 @@ int FinderMouseHeld(int index)
 
 void FinderMouseFilmCtrl(void)
 {
+    MioPan_ReplayValue(MIOPAN_REPLAY_FILM, &fm_film, sizeof(fm_film));
     if (fm_film != 0)
     {
         FinderFilmStep(fm_film);

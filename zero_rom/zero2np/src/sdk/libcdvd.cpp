@@ -13,6 +13,7 @@
 #include "../miopan/io/miopan_paths.h" // the data folder
 #include "../miopan/io/miopan_undub.h" // the imported Japanese voices
 #include "../miopan/io/miopan_cdtable.h" // sectors of an extracted tree
+#include "../miopan/replay/miopan_replay.h" // MioPan_ReplayValue
 
 #define MIOPAN_CD_FILE_LSN_BASE 0x71000000u
 #define MIOPAN_CD_MAX_FILES     64
@@ -145,6 +146,7 @@ int sceCdReadClock(sceCdCLOCK *clock)
     clock->day = DecToBcd((u_char)dt.day);
     clock->month = DecToBcd((u_char)dt.month);
     clock->year = DecToBcd((u_char)year);
+    MioPan_ReplayValue(MIOPAN_REPLAY_RTC, clock, sizeof(*clock));
 
     return 1;
 }

@@ -3,6 +3,7 @@
 #include "miopan_file.h"
 #include "miopan_menu_mouse.h"
 #include "miopan_paths.h"
+#include "../replay/miopan_replay.h"
 #include "../../ingame/photo/finder_mouse.h"
 
 #include <SDL3/SDL_events.h>
@@ -1817,7 +1818,7 @@ void MioPan_InputRequestWalkLook(void)
     s_walk_request = 1;
 }
 
-int MioPan_InputMouseLook(float *yaw, float *pitch)
+static int HostMouseLook(float *yaw, float *pitch)
 {
     float x = 0.0f;
     float y = 0.0f;
@@ -1851,6 +1852,24 @@ int MioPan_InputMouseLook(float *yaw, float *pitch)
         *pitch = y;
     }
     return (x != 0.0f || y != 0.0f) ? 1 : 0;
+}
+
+int MioPan_InputMouseLook(float *yaw, float *pitch)
+{
+    float look[2];
+
+    HostMouseLook(&look[0], &look[1]);
+    MioPan_ReplayValue(MIOPAN_REPLAY_MOUSE_LOOK, look, sizeof(look));
+
+    if (yaw != 0)
+    {
+        *yaw = look[0];
+    }
+    if (pitch != 0)
+    {
+        *pitch = look[1];
+    }
+    return (look[0] != 0.0f || look[1] != 0.0f) ? 1 : 0;
 }
 
 int MioPan_InputGetMouseLook(void)
@@ -1957,20 +1976,23 @@ int MioPan_InputAimLook(float *yaw, float *pitch)
     float mouse_pitch;
     float gyro_yaw;
     float gyro_pitch;
-    int   any;
+    float look[2];
 
-    any = MioPan_InputMouseLook(&mouse_yaw, &mouse_pitch);
-    any |= MioPan_InputGyroLook(&gyro_yaw, &gyro_pitch);
+    HostMouseLook(&mouse_yaw, &mouse_pitch);
+    MioPan_InputGyroLook(&gyro_yaw, &gyro_pitch);
+    look[0] = mouse_yaw + gyro_yaw;
+    look[1] = mouse_pitch + gyro_pitch;
+    MioPan_ReplayValue(MIOPAN_REPLAY_AIM_LOOK, look, sizeof(look));
 
     if (yaw != 0)
     {
-        *yaw = mouse_yaw + gyro_yaw;
+        *yaw = look[0];
     }
     if (pitch != 0)
     {
-        *pitch = mouse_pitch + gyro_pitch;
+        *pitch = look[1];
     }
-    return any;
+    return (look[0] != 0.0f || look[1] != 0.0f) ? 1 : 0;
 }
 
 int MioPan_InputGetGyroLook(void)

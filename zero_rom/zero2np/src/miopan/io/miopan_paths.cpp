@@ -335,6 +335,18 @@ std::string ComputeUserDir()
 {
     std::string dir;
 
+    /* Settings and saves of its own, for a test run that must neither depend
+     * on the player's nor touch them.  Nothing is migrated into it. */
+    const char *env = SDL_getenv("MIOPAN_USER_DIR");
+    if (env != nullptr && env[0] != '\0')
+    {
+        dir = WithTrailingSlash(env);
+        std::error_code made;
+        std::filesystem::create_directories(std::filesystem::u8path(dir), made);
+        SDL_Log("MioPan paths: user   = %s  (from MIOPAN_USER_DIR)", dir.c_str());
+        return dir;
+    }
+
     char *pref = SDL_GetPrefPath("Mikompilation", "MioPan");
     if (pref != nullptr && pref[0] != '\0')
     {

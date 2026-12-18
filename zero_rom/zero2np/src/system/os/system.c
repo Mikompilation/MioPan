@@ -50,6 +50,7 @@
 #include "../../graphics/graph2d/graph2d.h" // InitGraph2dEFrame / DrawPerformanceCounter2
 #include "../../miopan/miopan_profiler.h"
 #include "../../miopan/os/miopan_pacing.h" // host V-blank wait override (measurement harness)
+#include "../../miopan/replay/miopan_replay.h"   // MioPan_ReplayUnpaced
 #include "../../miopan/rendering/miopan_renderer.h"
 #include "../../graphics/graph3d/gra3d.h" // gra3dPublishFlashlight
 #include "../pad/pad.h"             // InitPad / PadAnalog*
@@ -9799,7 +9800,11 @@ static void vfunc(void)
         count++;
     }
 
-    remain = (wait_num - count) - 1;
+    /* PORT: a replay asked to run flat out (miopan/replay/) waits for nothing;
+     * the tick is the same tick however long it takes. */
+    const int unpaced = MioPan_ReplayUnpaced();
+
+    remain = unpaced != 0 ? 0 : (wait_num - count) - 1;
     if (0 < remain)
     {
         do
@@ -9812,7 +9817,10 @@ static void vfunc(void)
         } while (remain != 0);
     }
     uint64_t wait_start = MioPan_ProfilerNow();
-    WaitSema(vblank_sema);
+    if (unpaced == 0)
+    {
+        WaitSema(vblank_sema);
+    }
     wait_ticks += MioPan_ProfilerNow() - wait_start;
     wait_calls++;
 
