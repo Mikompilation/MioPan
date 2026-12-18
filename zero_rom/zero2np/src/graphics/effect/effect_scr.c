@@ -49,6 +49,7 @@
 #include "../../system/eeiop/snd_buffer.h" /* SndBuf* */
 #include "../../system/os/eecdvd.h"      /* LoadReq / IsLoadEnd */
 #include "../../system/os/system.h"      /* sys_wrk */
+#include "../../miopan/os/miopan_redraw.h"   /* PORT: MIOPAN_REDRAWN */
 
 /* --------------------------------------------------------------------------
  *  PORT-ONLY.  Grow a whole-screen filter's rectangle to the real window.
@@ -902,7 +903,9 @@ static void MakeScrDeformPacket(int pnumw, int pnumh, u_long tex0,
 static void SetDeform0(int type, float rate, u_char alp)
 {
     static float r;                                         /* sdata 3eff90 */
+    MIOPAN_REDRAWN(r);
     static float add = 6.0f;                                /* sdata 3eff94 */
+    MIOPAN_REDRAWN(add);
     static int   swch;                                      /* sdata 3eff98 */
 
     float tx[17][25];
@@ -1133,7 +1136,9 @@ static void SetDeform2(int type, float rate, u_char alp)
     static float sss[825];                                  /* bss 471c90 */
     static float ccc[825];                                  /* bss 472978 */
     static float r;                                         /* sdata 3eff9c */
+    MIOPAN_REDRAWN(r);
     static float add = 6.0f;                                /* sdata 3effa0 */
+    MIOPAN_REDRAWN(add);
     static int   swch;                                      /* sdata 3effa4 */
 
     float tx[825];
@@ -1428,7 +1433,9 @@ static void SetDeform2(int type, float rate, u_char alp)
 static void SetDeform3(int type, float rate, u_char alp)
 {
     static float r;                                         /* sdata 3effa8 */
+    MIOPAN_REDRAWN(r);
     static float add = 6.0f;                                /* sdata 3effac */
+    MIOPAN_REDRAWN(add);
     static int   swch;                                      /* sdata 3effb0 */
 
     static float tx[25][33];   /* PORT: 26KB of grids; the ROM stacks them */
@@ -1651,7 +1658,9 @@ static void SetDeform3(int type, float rate, u_char alp)
 static void SetDeform4(int type, float rate, u_char alp)
 {
     static float r;                                         /* sdata 3effb4 */
+    MIOPAN_REDRAWN(r);
     static float add = 6.0f;                                /* sdata 3effb8 */
+    MIOPAN_REDRAWN(add);
 
     static SCRDEF scrdef[25][33];  /* PORT: 26KB; the ROM stacks it */
     float lm;
@@ -1734,7 +1743,9 @@ static void SetDeform4(int type, float rate, u_char alp)
 static void SetDeform5(int type, float rate, u_char alp)
 {
     static float r;                                         /* sdata 3effbc */
+    MIOPAN_REDRAWN(r);
     static float add = 6.0f;                                /* sdata 3effc0 */
+    MIOPAN_REDRAWN(add);
 
     static SCRDEF scrdef[25][33];  /* PORT: 26KB; the ROM stacks it */
     float lm;
@@ -1817,7 +1828,9 @@ static void SetDeform5(int type, float rate, u_char alp)
 static void SetDeform6(int type, float rate, u_char alp)
 {
     static float r;                                         /* sdata 3effc4 */
+    MIOPAN_REDRAWN(r);
     static float add = 6.0f;                                /* sdata 3effc8 */
+    MIOPAN_REDRAWN(add);
 
     static SCRDEF scrdef[25][33];  /* PORT: 26KB; the ROM stacks it */
     float lm;
@@ -2056,9 +2069,13 @@ void *CallNega(int time)                                    /* ROM 1834..1839 */
 void SetOverRap(EFFECT_CONT *ec)
 {
     static float cx;                                        /* sdata 3effcc */
+    MIOPAN_REDRAWN(cx);
     static float cy;                                        /* sdata 3effd0 */
+    MIOPAN_REDRAWN(cy);
     static float cz;                                        /* sdata 3effd4 */
+    MIOPAN_REDRAWN(cz);
     static float alp;                                       /* sdata 3effd8 */
+    MIOPAN_REDRAWN(alp);
 
     float *cpos;
     float  x, y, z;
@@ -2268,7 +2285,9 @@ static void MakeRDither3(u_char alpmx, u_char colmx)
 
     /* PORT: 16KB pattern; the ROM stacks it. */
     static u_char pat[16384];
+    MIOPAN_REDRAWN(pat);
     static u_int  pal[256];
+    MIOPAN_REDRAWN(pal);
     int    i;
     float  f;
 
@@ -2314,10 +2333,15 @@ static void MakeRDither3(u_char alpmx, u_char colmx)
 void SubDither3(int type, float alp, float spd, u_char alpmx, u_char colmx)
 {
     static float old_cam_i[4];                              /* data 2fd540 */
+    MIOPAN_REDRAWN(old_cam_i);
     static float cnf;                                       /* sdata 3effe8 */
+    MIOPAN_REDRAWN(cnf);
     static float cx;                                        /* sdata 3effec */
+    MIOPAN_REDRAWN(cx);
     static float cy;                                        /* sdata 3efff0 */
+    MIOPAN_REDRAWN(cy);
     static int   fl = 1;                                    /* sdata 3efff4 */
+    MIOPAN_REDRAWN(fl);
 
     SPRT_DAT2 sd = { 0, 0.0f, 0.0f, 0.0f, 0.0f,
                      640.0f, 448.0f, -0.5f, -0.5f, 0xa0, 0x80 };
@@ -2598,12 +2622,17 @@ void SetDither3(EFFECT_CONT *ec)                            /* ROM 2212..2243 */
 static void SubDither4(float alp, float spd, int alpmx, int colmx)
 {
     static float old_cam_i[4];                              /* data 2fd550 */
+    MIOPAN_REDRAWN(old_cam_i);
     static float cnf;                                       /* sdata 3efff8 */
+    MIOPAN_REDRAWN(cnf);
     static float cx;                                        /* sdata 3efffc */
+    MIOPAN_REDRAWN(cx);
     /* The odd initialiser is the ROM's own .sdata word; together with the
      * -1024 clamp below it is parked debug logic that never fires. */
     static float cy = -9908638.0f;                          /* sdata 3f0000 */
+    MIOPAN_REDRAWN(cy);
     static int   fl = 1;                                    /* sdata 3f0004 */
+    MIOPAN_REDRAWN(fl);
 
     SPRT_DAT2 sd = { 0, 0.0f, 0.0f, 0.0f, 0.0f,
                      640.0f, 448.0f, -0.5f, -0.5f, 0xa0, 0x80 };
@@ -3092,3 +3121,13 @@ void BrightnessAdjustmentFilterDraw(void)
     }
     DispSqrD(&DispSqar);
 }
+
+/* PORT: what drawing changes here, saved to draw a frame again. */
+MIOPAN_REDRAWN(SSC_BankNo);
+MIOPAN_REDRAWN(ScreenSaverCtrl);
+MIOPAN_REDRAWN(MakeDitherPatternCtrl);
+MIOPAN_REDRAWN(dw);
+MIOPAN_REDRAWN(eff_blur);
+MIOPAN_REDRAWN(eff_deform);
+MIOPAN_REDRAWN(eff_focus);
+MIOPAN_REDRAWN(overlap_passflg);

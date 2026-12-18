@@ -43,6 +43,7 @@
 #include "../graph3d/g3dGsWrapper.h"// sceGsSetDefStoreImage / g3dGsExecStoreImage / g3dGsSyncPath
 #include "../draw_env.h"           // SetDrawEnv / SetDrawEnvNoTex / SetTexaRegister + DRAW_ENV_5 / DRAW_ENV_NOTEX
 #include "../dmaVif1.h"            // dmaVif1GetPacket*/SetPacket*/AddRefTagVIF (qword * ring)
+#include "../../miopan/os/miopan_redraw.h"   /* PORT */
 
 // The dmaVif1* ring hands out raw qword quadwords; the 2D layer reinterprets
 // them through the Q_WORDDATA union (see g2d_draw.h), so the call sites below
@@ -1599,6 +1600,11 @@ void LocalCopyLtoBAdrs(int type, uintptr_t ee_adrs, int v_adrs)
 void LocalCopyLtoB(int type, int no, int addr)
 {
     uintptr_t ee_adrs;
+
+    if (MioPan_Redrawing() != 0)
+    {
+        return;     /* PORT: a picture kept for later is the first drawing's */
+    }
 
     ee_adrs = 0x1f05b00;
 

@@ -30,6 +30,7 @@
 #include "spu_mem.h"
 
 #include "../../common/utility2.h"  /* PRINT_ASSERT, GetAlignUp */
+#include "../../miopan/os/miopan_redraw.h"   /* PORT */
 
 static int            snd_bank_max;                                          /* sbss 3f503c */
 static SND_BANK      *snd_bank;                                              /* sbss 3f5040 */
@@ -137,6 +138,11 @@ int SndBankNew(int file_no, int header_file_no, int size)
 {
     int       bank_no;
     SND_BANK *p_Sb;
+
+    if (MioPan_Redrawing() != 0)    /* PORT: done when it was first drawn */
+    {
+        return -1;
+    }
 
     bank_no = GetVacantSndBank();                                            /* 156 */
 
@@ -417,6 +423,11 @@ int SndBankPlay(int bank_no, int no, int effect, int loop,
     int           Ret;
     void         *s3d;
     int           s3d_free;
+
+    if (MioPan_Redrawing() != 0)    /* PORT: done when it was first drawn */
+    {
+        return -1;
+    }
 
     s3d_free = 0;                                                            /* 422 */
     s3d      = (void *)0;                                                    /* 427 */

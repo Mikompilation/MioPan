@@ -47,6 +47,7 @@
 #include "vib_manage.h"             // this file's public API
 
 #include "pad.h"                    // VibrateRequest1 / VibrateRequest2
+#include "../../miopan/os/miopan_redraw.h"   /* PORT: MIOPAN_REDRAWN */
 
 /* Frames left on the large motor (sbss 3f4ff0). */
 static int vib1_time;
@@ -97,3 +98,8 @@ void CallVibrate(void)                                                  /* 29 */
     if (vib1_time-- > 0) VibrateRequest1(0, 1);                         /* 30 */
     if (vib2_time-- > 0) VibrateRequest2(0, vib2_pow);                  /* 31 */
 }
+
+/* PORT: what drawing changes here, saved to draw a frame again. */
+MIOPAN_REDRAWN(vib2_pow);
+MIOPAN_REDRAWN(vib1_time);
+MIOPAN_REDRAWN(vib2_time);

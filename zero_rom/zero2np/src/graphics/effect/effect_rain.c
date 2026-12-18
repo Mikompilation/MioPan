@@ -24,6 +24,7 @@
 #include "../graph2d/g2d_draw.h"             /* Start/EndDmaDirectTrans */
 #include "../graph3d/gra3d.h"                /* gra3dGetCamera */
 #include "../../sdk/libvu0.h"
+#include "../../miopan/os/miopan_redraw.h"   /* PORT: MIOPAN_REDRAWN */
 
 /* ==========================================================================
  *  Static state.
@@ -1162,3 +1163,9 @@ static void EffectDropParticleInit(EFFECT_DROP_PARTICLE *pParticle,
     pParticle->GroundHeight = GroundHeight;                         /* 1462 */
     pParticle->Gravity = Gravity;                                   /* 1463 */
 }
+
+/* PORT: what drawing changes here, saved to draw a frame again. */
+MIOPAN_REDRAWN(SprayCtrl2);
+MIOPAN_REDRAWN(DropCtrl);
+MIOPAN_REDRAWN(RainCtrl);
+MIOPAN_REDRAWN(SprayCtrl);

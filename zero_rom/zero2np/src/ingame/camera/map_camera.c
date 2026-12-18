@@ -56,6 +56,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../../graphics/graph3d/g3dxVu0.h" /* g3dxVu0CopyVector */
+#include "../../miopan/os/miopan_redraw.h"   /* PORT */
 
 /* Effect id the overlap (cross-fade) handler is registered under.  The ROM
  * has an enum for this in effect.h; only this one member is needed here. */
@@ -1526,3 +1527,6 @@ static int QuakeCameraMain(void)                                        /* 1487 
 
     return 1;                                                           /* 1559 */
 }
+
+/* PORT: what drawing changes here, saved to draw a frame again. */
+MIOPAN_REDRAWN(app_camera);

@@ -49,6 +49,7 @@
 #include "../../graphics/graph3d/gra3d.h"       /* camera / fog         */
 
 #include <libvu0.h>
+#include "../../miopan/os/miopan_redraw.h"   /* PORT: MIOPAN_REDRAWN */
 
 /* MapFogFlg bits. */
 #define MAPFOG_F_ANIM       0x01    /* interpolation running                  */
@@ -607,3 +608,12 @@ void MapFogDbProc(int room_no, int floor, float *pos)
 {
     MapFogProc(room_no, floor, pos);                                    /* 738 */
 }
+
+/* PORT: what drawing changes here, saved to draw a frame again. */
+MIOPAN_REDRAWN(MapFogRect);
+MIOPAN_REDRAWN(MapFogFrame);
+MIOPAN_REDRAWN(MapFogBfoCam);
+MIOPAN_REDRAWN(MapFogLastRoom);
+MIOPAN_REDRAWN(MapFogNowFrame);
+MIOPAN_REDRAWN(MapFogFlg);
+MIOPAN_REDRAWN(MapFogDat);

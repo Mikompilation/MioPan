@@ -27,6 +27,7 @@
 #include "../graph3d/ctl/fixed_array.h"
 #include "../graph3d/g3dxVu0.h"                 /* g3dxVu0CopyVector */
 #include "../../sdk/libvu0.h"
+#include "../../miopan/os/miopan_redraw.h"   /* PORT: MIOPAN_REDRAWN */
 
 /* Both tables are plain file-scope objects in the ROM, not statics -- the
  * global constructor the object file carries is keyed to burn_fire. */
@@ -453,3 +454,7 @@ static int RDPFireCheckTorchTypeExist(int Type)
 
     return RetFlg;                                                  /* 372 */
 }
+
+/* PORT: what drawing changes here, saved to draw a frame again. */
+MIOPAN_REDRAWN(burn_fire);
+MIOPAN_REDRAWN(pfire_rsv);

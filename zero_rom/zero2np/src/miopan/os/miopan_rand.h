@@ -49,6 +49,10 @@ void MioPan_SRand(unsigned long long seed);
 // states differ have drawn a different number of values.
 unsigned long long MioPan_RandState(void);
 
+// Put it back somewhere it has been: drawing a frame a second time takes the
+// numbers it took the first time, and leaves the stream where the game had it.
+void MioPan_RandRestore(unsigned long long state);
+
 #ifdef __cplusplus
 }
 #endif

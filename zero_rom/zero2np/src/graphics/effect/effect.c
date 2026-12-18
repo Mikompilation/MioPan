@@ -38,6 +38,7 @@
 #include "../../ingame/plyr/player.h"    /* PlayerModeIsFinder / nearest dist */
 #include "../../sdk/libvu0.h"
 #include "../../system/os/system.h"      /* GetSystemHeapWrkP / sys_wrk */
+#include "../../miopan/os/miopan_redraw.h"   /* PORT: MIOPAN_REDRAWN */
 
 /* The six canned screen-effect parameter sets the story script picks from
  * with EffectSetScreenEffectNo(); 0 is the ordinary walking-around look. */
@@ -1594,7 +1595,9 @@ void EffectControl(int no)
             }
             RunBlur(&ecm[3]);                                       /* 1678 */
 
-            if (EffWrkStopFlgGet() == 0)                            /* 1681 */
+            if (EffWrkStopFlgGet() == 0 &&                          /* 1681 */
+                MioPan_Redrawing() == 0)    /* PORT: once a frame, or the
+                                             * trail fades twice as fast */
             {
                 /* Stash this frame's picture for next frame's overlap. */
                 LocalCopyLtoL(1, (sys_wrk.count & 1) * 0x1180, 0x3aa0); /* 1684 */
@@ -1804,6 +1807,11 @@ void EffImageHalf32(u_int *pImage, u_int Width, u_int Height)
     u_int  i;
     u_int  j;
 
+    if (MioPan_Redrawing() != 0)
+    {
+        return;     /* PORT: LocalCopyLtoB() has not fetched it again */
+    }
+
     pSrcImage = pImage + 1;                                         /* 1930 */
     pDstImage = pImage;                                             /* 1931 */
 
@@ -2004,3 +2012,19 @@ int EffectExecCheck(void *pEffRet, int EffectType)
 
     return Ret;                                                     /* 2138 */
 }
+
+/* PORT: what drawing changes here, saved to draw a frame again. */
+MIOPAN_REDRAWN(ScreenEffectNo);
+MIOPAN_REDRAWN(EffectMallocWrk);
+MIOPAN_REDRAWN(ScreenEffectStatus);
+MIOPAN_REDRAWN(aScreenEffectParamPtr);
+MIOPAN_REDRAWN(eff_wrk);
+MIOPAN_REDRAWN(efcnt);
+MIOPAN_REDRAWN(efcnt_cnt);
+MIOPAN_REDRAWN(efcntm);
+MIOPAN_REDRAWN(efcntm_cnt);
+MIOPAN_REDRAWN(g_bInterlace);
+MIOPAN_REDRAWN(look_debugmenu);
+MIOPAN_REDRAWN(msbtset);
+[[maybe_unused]] static const int effect_heap_redrawn =
+    MioPan_RedrawKeepHeap((void *const *)&pEffectHeapAdrs, 0x90000);

@@ -703,16 +703,16 @@ int GPhaseIsActive(GPHASE_ID_ENUM id)
 }
 
 // The phases whose ticks may cover less than an original frame.  One belongs
-// here once everything it runs asks miopan_step.h what its tick is worth; none
-// does yet, so the whole game ticks at the ROM's rate.
+// here once everything it runs asks miopan_step.h what its tick is worth.  It
+// only matters when more than one tick to a frame is asked for (MIOPAN_STEP).
 
 int GPhaseRunsFine(void)
 {
-    static const GPHASE_ID_ENUM fine_phases[] = { GPHASE_ID_NONE };
+    static const GPHASE_ID_ENUM fine_phases[] = { GID_STORY_NORMAL };
 
     for (GPHASE_ID_ENUM id : fine_phases)
     {
-        if (id != GPHASE_ID_NONE && GPhaseIsActive(id) != 0)
+        if (GPhaseIsActive(id) != 0)
         {
             return 1;
         }

@@ -29,6 +29,7 @@
 #include <stdio.h>
 #include <stdlib.h>                             /* rand                      */
 #include <string.h>
+#include "../../miopan/os/miopan_redraw.h"   /* PORT */
 
 #define ROPE_CTRL_MAX      20   /* rope_ctrl[] slots                          */
 #define ROPE_FREE          0xffff
@@ -2620,3 +2621,8 @@ int acsChodoClothCtrl(void)
 
     return 1;                                                           /* 2019 */
 }
+
+/* PORT: what drawing changes here, saved to draw a frame again. */
+MIOPAN_REDRAWN(rope_particle);
+MIOPAN_REDRAWN(rope_spring);
+MIOPAN_REDRAWN(rope_ctrl);

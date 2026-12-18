@@ -45,6 +45,7 @@
 #include "../../system/eeiop/snd3d.h"           /* SND_3D_SET */
 #include "../../system/eeiop/sndbank.h"         /* SndBank* */
 #include "../../system/eeiop/snd_buffer.h"      /* SndBuf* */
+#include "../../miopan/os/miopan_redraw.h"   /* PORT: MIOPAN_REDRAWN */
 
 /* The whole-screen colour panel's control block. */
 typedef struct                          /* 0x10, types.txt SCRCTRL */
@@ -827,6 +828,10 @@ void EffectSndEnd(void)
 
 void EffectSndCtrl(void)
 {
+    if (MioPan_Redrawing() != 0)    /* PORT: done when it was first drawn */
+    {
+        return;
+    }
     EffectSndPlayCtrl();                                        /* 909 */
     EffectSndFileReadyCtrl();                                   /* 910 */
     EffectSndFileDeleteCtrl();                                  /* 911 */
@@ -1938,3 +1943,8 @@ static void EffectLeavesLight(float *leaf, short *rgba, short *Color)
         rgba[2] = Color[2];                                     /* 1920 */
     }
 }
+
+/* PORT: what drawing changes here, saved to draw a frame again. */
+MIOPAN_REDRAWN(sc_col);
+MIOPAN_REDRAWN(EffectSoundCtrl);
+MIOPAN_REDRAWN(LeavesList);

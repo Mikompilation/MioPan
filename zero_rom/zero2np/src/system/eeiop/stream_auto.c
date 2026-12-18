@@ -37,6 +37,7 @@
 
 #include "../../common/utility2.h"  /* PRINT_ASSERT, PRINT_WARNING, GetAlignUp */
 #include "../../sdk/libvu0.h"
+#include "../../miopan/os/miopan_redraw.h"   /* PORT */
 
 #define STREAM_PLAY_MAX  2          /* snd_stream.c's slot count */
 
@@ -741,6 +742,11 @@ void StreamAutoFadeOut(int id, int fade_time)
 {
     int play_wrk_no;
 
+    if (MioPan_Redrawing() != 0)    /* PORT: done when it was first drawn */
+    {
+        return;
+    }
+
     if (dbg_stream_enable_flg != 0)
         return;
 
@@ -810,6 +816,11 @@ int StreamAutoSetPosition(int id, float *pos)
 {
     SND_3D_SET set;
     int        wrk_id;
+
+    if (MioPan_Redrawing() != 0)    /* PORT: done when it was first drawn */
+    {
+        return 1;
+    }
 
     memset(&set, 0, sizeof(SND_3D_SET));
 
@@ -909,6 +920,11 @@ int StreamAutoIsPreload(int id)
 int StreamAutoPreloadPlay(int id)
 {
     int wrk_id;
+
+    if (MioPan_Redrawing() != 0)    /* PORT: done when it was first drawn */
+    {
+        return 1;
+    }
 
     if (dbg_stream_enable_flg != 0)
         return 1;

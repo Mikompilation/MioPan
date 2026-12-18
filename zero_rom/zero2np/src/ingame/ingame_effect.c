@@ -61,6 +61,7 @@
 #include "photo/m_plyr_camera.h"                /* m_plyr_camera */
 
 #include "../system/pad/vib_manage.h"           /* SetVibrate */
+#include "../miopan/os/miopan_redraw.h"   /* PORT: MIOPAN_REDRAWN */
 
 /* The effect id EffectExecCheck() is asked about below: SetEffects_PDEFORM's,
  * i.e. "is this still one of my parts-deforms". */
@@ -1319,3 +1320,10 @@ void IgEffectEffectEndParticleReq(float *Position, int EffectType)
 
     EffectEndParticleEffectReq(&EneDmgParticleReq);             /* 1598 */
 }
+
+/* PORT: what drawing changes here, saved to draw a frame again. */
+MIOPAN_REDRAWN(RenzFlareDispFlg);
+MIOPAN_REDRAWN(ZeroParticleCtrl);
+MIOPAN_REDRAWN(SubFuncPDeformCtrl);
+MIOPAN_REDRAWN(ParticleEndPosFiner);
+MIOPAN_REDRAWN(ParticleEndPosNoFiner);

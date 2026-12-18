@@ -90,6 +90,10 @@
 #include "../common/save_data.h"
 #include "movie_room.h"
 #include "../miopan/miopan_config.h"    // MioPan_ConfigDebugMenuEnabled (port)
+#include "../miopan/os/miopan_rand.h"   // MioPan_RandState / RandRestore (port)
+#include "../miopan/os/miopan_redraw.h" // MioPan_RedrawBegin (port)
+#include "../miopan/os/miopan_step.h"   // MioPan_StepFrame (port)
+#include "../miopan/replay/miopan_replay.h" // MioPan_DrawCheck* (port)
 #include "../outgame/title_room.h"      // TitleRoomBeforeIngameReset (port)
 #include "../miopan/miopan_ui/miopan_rml_pause.h"  // MioPan_RmlPauseClose (port)
 
@@ -599,6 +603,10 @@ void end_Story_Main(void)
 
 GPHASE_ENUM pre_Story_Main(GPHASE_ENUM dummy)
 {
+    if (MioPan_StepFrame() == 0)                                        /* PORT */
+    {
+        return GPHASE_CONTINUE;
+    }
     release_typeClear();                                                /* 741 */
     ol_load.Main();                                                     /* 743 */
     return GPHASE_CONTINUE;                                             /* 745 */
@@ -659,7 +667,10 @@ void IngameDrawSub(void)
     EffectControl(8);                                                   /* 816 */
     m_plyr_camera.Draw();                                               /* 819 */
     FadeMain();                                                         /* 821 */
-    CallVibrate();                                                      /* 823 */
+    if (MioPan_StepFrame() != 0)                                        /* PORT */
+    {
+        CallVibrate();                                                  /* 823 */
+    }
     EvDispMain();                                                       /* 825 */
     MisDispTimeProc();                                                  /* 827 */
     ScreenSaverDraw();                                                  /* 830 */
@@ -675,8 +686,45 @@ void end_Story_Normal(void)
 {                                                                       /* 846 */
 }
 
+/* PORT: the part of a normal frame that only draws.  A tick that does not
+ * complete an original frame (miopan_step.h) runs this and nothing else: the
+ * frame before, drawn again from the state and the random numbers it was drawn
+ * from the first time (miopan_redraw.h). */
+static void StoryNormalDraw(void)
+{
+    static unsigned long long rand_at_start;
+    const unsigned long long  rand_now = MioPan_RandState();
+
+    MioPan_DrawCheckBefore();
+    MioPan_RedrawBegin(GPhaseRunsFine() != 0 && MioPan_StepGetDivisions() > 1);
+    if (MioPan_StepFrame() != 0)
+    {
+        rand_at_start = rand_now;
+    }
+    else
+    {
+        MioPan_RandRestore(rand_at_start);
+    }
+
+    IngameDrawSub();                                                    /* 975 */
+    SubTitleMain(1);                                                    /* 981 */
+
+    MioPan_RedrawEnd();
+    if (MioPan_StepFrame() == 0)
+    {
+        MioPan_RandRestore(rand_now);
+    }
+    MioPan_DrawCheckAfter();
+}
+
 GPHASE_ENUM one_Story_Normal(GPHASE_ENUM dummy)
 {
+    if (MioPan_StepFrame() == 0)                                        /* PORT */
+    {
+        StoryNormalDraw();
+        return GPHASE_CONTINUE;
+    }
+
     movie_projecterWork();                                              /* 849 */
 
     if (DebugCameraMenu.CameraDebugON == 0)                             /* 853 */
@@ -780,8 +828,7 @@ GPHASE_ENUM one_Story_Normal(GPHASE_ENUM dummy)
     sis_mdlMotionWork();                                                /* 956 */
     plyr_mdlMotionWork();                                               /* 957 */
     IgEffectMain();                                                     /* 960 */
-    IngameDrawSub();                                                    /* 975 */
-    SubTitleMain(1);                                                    /* 981 */
+    StoryNormalDraw();                                                  /* PORT: 975, 981 */
     CheckEneDepth();                                                    /* 984 */
 
     if (((pad[1].now & 0x100U) != 0) && ((pad[1].one & 0x800U) != 0))   /* 1005 */

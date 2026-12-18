@@ -79,6 +79,7 @@
 #include "../../miopan/miopan_memory.h"         /* MioPan_GetHostPointer */
 #include "../../miopan/rendering/miopan_renderer.h"
 #include "../../sdk/libvu0.h"
+#include "../../miopan/os/miopan_redraw.h"   /* PORT: MIOPAN_REDRAWN */
 
 /* The ROM's own pi, one ulp below 3.1415927 -- EE GCC truncated the literal,
  * so the .lit4 at 0x3edac4 is 3.1415925f.  Same value scene.c and
@@ -583,6 +584,7 @@ static void SetEneDmgEffect1_Sub2(int num)
     float szw[4]  = {  256.0f,  256.0f,  128.0f,  128.0f };     /* 511 */
     float szh[4]  = {  256.0f,  256.0f,  128.0f,  128.0f };     /* 512 */
     static u_int camdat_tbl[4] = { 0, 12, 0, 0 };         /* .rodata 3a60b8 */
+    MIOPAN_REDRAWN(camdat_tbl);
     reference_fixed_array<unsigned int, 4> textbl(camdat_tbl);
     int    st;
     int    mono;
@@ -1198,6 +1200,7 @@ void SetEneDmgEffect2_Sub(void)
     /* The strand's origin, kept between frames: a function-local static, which
        is why globals.txt does not list it. */
     static float bpos1[4];                                      /* bss 423470 */
+    MIOPAN_REDRAWN(bpos1);
     float bpos2[4];
     float opos1[4] = { 0.0f, 100.0f, 0.0f, 1.0f };              /* 995 */
     float rot[4];
@@ -4182,3 +4185,20 @@ ENE_DMG_BLUR_CONTRAST_PARAMETER *EffEneDmgLargeHitBlurParameterPtrGet(int Label)
 {
     return pLargeHitBlurParameter[Label];                       /* 3981 */
 }
+
+/* PORT: what drawing changes here, saved to draw a frame again. */
+MIOPAN_REDRAWN(enedmg2_tail);
+MIOPAN_REDRAWN(new_perticle);
+MIOPAN_REDRAWN(pLargeHitParameterTbl);
+MIOPAN_REDRAWN(EneDmgParticleSuctionNum);
+MIOPAN_REDRAWN(pLargeHitBlurParameterTbl);
+MIOPAN_REDRAWN(EffectEndParticleList);
+MIOPAN_REDRAWN(ene_dmg_eff);
+MIOPAN_REDRAWN(enedmg_status);
+MIOPAN_REDRAWN(enedmg1);
+MIOPAN_REDRAWN(enedmg2);
+MIOPAN_REDRAWN(EneDmgLargeHitCtrl);
+MIOPAN_REDRAWN(EneHitEffectCtrl);
+MIOPAN_REDRAWN(EneParticleList);
+MIOPAN_REDRAWN(eneseal_status);
+MIOPAN_REDRAWN(sw_line);

@@ -23,6 +23,11 @@ extern "C" {
  *   MIOPAN_RECORD_CHAPTER=<0..>   start this chapter once the title is up
  *   MIOPAN_RECORD_SCRIPT=<file>   press buttons from a script while recording
  *   MIOPAN_RECORD_TICKS=<n>       stop and quit after n ticks of normal play
+ *   MIOPAN_DRAW_CHECK=<file>      report what a tick that only draws changes, and
+ *                                 what it draws differently (miopan_drawcheck.cpp)
+ *   MIOPAN_DRAW_CHECK_WHOLE=1     report what a whole frame's drawing changes
+ *                                 instead: what has to be named in
+ *                                 miopan_redraw.h's list
  *   MIOPAN_USER_DIR=<dir>         settings and saves of their own (any run)
  *   MIOPAN_STEP=<n>               n ticks an original frame (miopan_step.h); a
  *                                 recording is always made at 1
@@ -89,6 +94,12 @@ unsigned int MioPan_ReplayLoaderServed(void);
 /* fopen() for a UTF-8 path, as a FILE *; the C runtime's own is not on
  * Windows. */
 void *MioPan_ReplayOpenFile(const char *path, const char *mode);
+
+/* miopan_drawcheck.cpp: around drawing, and once at the end of every tick. */
+void MioPan_DrawCheckBefore(void);
+void MioPan_DrawCheckAfter(void);
+void MioPan_DrawCheckTick(void);
+void MioPan_DrawCheckEnd(void);
 
 /* miopan_statelog.cpp: one row for the tick that just ended. */
 void MioPan_StateLogTick(unsigned int tick);

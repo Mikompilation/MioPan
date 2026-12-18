@@ -10,6 +10,7 @@
 
 #include "../../common/variable.h"
 #include "../../sdk/libpad.h"
+#include "../../miopan/os/miopan_redraw.h" // PORT: MioPan_Redrawing
 #include "../../miopan/os/miopan_step.h"   // PORT: MioPan_StepFrame
 
 #include <mathf.h>
@@ -410,7 +411,7 @@ u_short VibrateRequest(u_short p_id, u_short act1, u_short act2)
 {
     PAD_STRUCT *psp;
 
-    if (p_id >= 2)
+    if (p_id >= 2 || MioPan_Redrawing() != 0)   /* PORT: asked once a frame */
     {
         return 0;
     }
@@ -425,7 +426,7 @@ u_short VibrateRequest1(u_short p_id, u_short act_1)
 {
     PAD_STRUCT *psp;
 
-    if (p_id >= 2)
+    if (p_id >= 2 || MioPan_Redrawing() != 0)   /* PORT: asked once a frame */
     {
         return 0;
     }
@@ -439,7 +440,7 @@ u_short VibrateRequest2(u_short p_id, u_short act_2)
 {
     PAD_STRUCT *psp;
 
-    if (p_id >= 2)
+    if (p_id >= 2 || MioPan_Redrawing() != 0)   /* PORT: asked once a frame */
     {
         return 0;
     }

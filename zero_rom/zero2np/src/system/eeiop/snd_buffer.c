@@ -29,6 +29,7 @@
 #include "spu_voice.h"              /* GetSPUVoiceCore, FreeSPUVoiceCore       */
 
 #include "../../common/utility2.h"  /* PRINT_WARNING */
+#include "../../miopan/os/miopan_redraw.h"   /* PORT */
 
 static SND_BUF_PLAYER snd_buf_player[SND_BUF_PLAYER_MAX];                    /* bss 4bde58 */
 
@@ -420,6 +421,10 @@ static void SndBufStopSub2(SND_BUF_PLAYER *sbp)
 /* 435 */
 void SndBufStop(int id)
 {
+    if (MioPan_Redrawing() != 0)    /* PORT: done when it was first drawn */
+    {
+        return;
+    }
     SndBufStopSub(GetSndBufPlayerFromID(id));
 }                                                                            /* 437 */
 
@@ -495,6 +500,10 @@ void SndBufPitchSet(int id, int pitch)
 /* 525 */
 void SndBufFadeStop(int id, int time)
 {
+    if (MioPan_Redrawing() != 0)    /* PORT: done when it was first drawn */
+    {
+        return;
+    }
     SND_BUF_PLAYER *sbp = GetSndBufPlayerFromID(id);
 
     if (sbp != nullptr)                                          /* 527 */

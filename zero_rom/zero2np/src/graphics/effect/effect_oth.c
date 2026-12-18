@@ -53,6 +53,7 @@
 #include "../../ingame/plyr/unit_ctl.h"          /* GetTrgtRot */
 #include "effect_pak.h"                        /* Reserve2DPacket */
 #include "../../miopan/rendering/miopan_renderer.h"  /* host draw bridges */
+#include "../../miopan/os/miopan_redraw.h"   /* PORT: MIOPAN_REDRAWN */
 
 SINGLE_LINK_LIST ItemEffectList;                                /* data 2fc6f0 */
 MANY_CANDLE_LOAD_CTRL ManyCandleLoadCtrl;                       /* data 2fc6b0 */
@@ -1737,6 +1738,7 @@ void DoorSealDisappearDraw(void)
 void* CallFire(void *pos, u_char r, u_char g, u_char b, float scale)
 {
     static float rate = 1.0f;                                   /* sdata 3efe70 */
+    MIOPAN_REDRAWN(rate);
 
     (void)r; (void)g; (void)b; (void)scale;
 
@@ -1826,6 +1828,7 @@ static void SubCandleFlame(EFFECT_CONT *ec)
     int   loop;
 
     static float RandVal;                                       /* sdata 3efe74 */
+    MIOPAN_REDRAWN(RandVal);
 
     DispFlameNum = 2;
 
@@ -2629,6 +2632,7 @@ void SubHalo(float *p, int type, int textp, u_int z, u_char r, u_char g, u_char 
        does.  scw/sch are the halo's base size and nothing in the build writes
        either, so they are effectively constants. */
     static int   rnbk = 0;                                      /* sdata 3efe78 */
+    MIOPAN_REDRAWN(rnbk);
     static float scw  = 25.0f;                                  /* sdata 3efe7c */
     static float sch  = 25.0f;                                  /* sdata 3efe80 */
 
@@ -3293,6 +3297,7 @@ void update_particles2(HEAT_HAZE *hh, float lng, float arate)
 void *ContHeatHaze(void *addr, int type, float *pos, float *pos2, int st, float r, float g, float b, float a, float size, float arate)
 {
     static float pcnt1;                                         /* sbss 3f4bb8 */
+    MIOPAN_REDRAWN(pcnt1);
     static float pcnt2;                                         /* sbss 3f4bbc */
 
     HEAT_HAZE *hh = (HEAT_HAZE *)addr;
@@ -5442,7 +5447,9 @@ static void SubDoorSeal(float (*pPosition)[4], float *BasePos, float AlphaRate)
 static void DoorSealDisappearCameraSet(void)
 {
     static float DoorSealCameraPos[4] = { 0.0f, 0.0f, -500.0f, 1.0f }; /* rdata 3a7100 */
+    MIOPAN_REDRAWN(DoorSealCameraPos);
     static float DoorSealCameraTgt[4] = { 0.0f, 0.0f,    0.0f, 1.0f }; /* rdata 3a7110 */
+    MIOPAN_REDRAWN(DoorSealCameraTgt);
 
     gra3dcamSetPosition(DoorSealCameraPos);                     /* 5331 */
     gra3dcamSetTarget(DoorSealCameraTgt, 1);                    /* 5332 */
@@ -6362,3 +6369,17 @@ void SetEneFire(EFFECT_CONT *ec)
         ResetEffects(ec);
     }
 }
+
+/* PORT: what drawing changes here, saved to draw a frame again. */
+MIOPAN_REDRAWN(init_hhaze);
+MIOPAN_REDRAWN(amu_particle);
+MIOPAN_REDRAWN(ene_particle);
+MIOPAN_REDRAWN(torch_particle);
+MIOPAN_REDRAWN(eff_leaf);
+MIOPAN_REDRAWN(haze_stop);
+MIOPAN_REDRAWN(CandleFlameScaleData);
+MIOPAN_REDRAWN(DoorSealDisappearCtrl);
+MIOPAN_REDRAWN(ItemEffectList);
+MIOPAN_REDRAWN(ManyCandleLoadCtrl);
+MIOPAN_REDRAWN(stop_lf);
+MIOPAN_REDRAWN(ThunderLightCtrl);

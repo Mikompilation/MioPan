@@ -49,6 +49,7 @@
 #include "../../system/os/system.h"             /* GetPALMode                */
 #include "../event/prg/ev_disp.h"               /* EvChapterIsDisp           */
 #include "../plyr/sis_mdl.h"                    /* ReqSisterMimContinue      */
+#include "../../miopan/os/miopan_redraw.h"   /* PORT: MIOPAN_REDRAWN */
 
 /* Size of the offset table at the head of the subtitle file. */
 #define SUBTITLE_DATA_MAX       250
@@ -228,7 +229,10 @@ void SubTitleMain(int DrawFlg)                                          /* 202 *
         {
             SubTitleUpdateStreamPosition(pCtrl->StreamId,               /* 220 */
                                          pCtrl->ObjType, pCtrl->ObjId);
-            SubTitleMimReq(pSubTitle->CharId);                          /* 223 */
+            if (MioPan_Redrawing() == 0)                                /* PORT */
+            {
+                SubTitleMimReq(pSubTitle->CharId);                      /* 223 */
+            }
 
             /* A -1 message id is the end of the caption, not the end of the
              * line: the counter stops here and the stream is left to finish
@@ -276,7 +280,10 @@ void SubTitleMain(int DrawFlg)                                          /* 202 *
         }
         else
         {
-            SubTitleMimStop(pSubTitle->CharId);                         /* 270 */
+            if (MioPan_Redrawing() == 0)                                /* PORT */
+            {
+                SubTitleMimStop(pSubTitle->CharId);                     /* 270 */
+            }
             SubTitleCtrlStructInit(pCtrl);                              /* 271 */
         }
     }
@@ -446,3 +453,6 @@ static int SubTitleCheckDispAccept(void)                                /* 413 *
 
     return Accept;                                                      /* 429 */
 }
+
+/* PORT: what drawing changes here, saved to draw a frame again. */
+MIOPAN_REDRAWN(SubTitleCtrl);

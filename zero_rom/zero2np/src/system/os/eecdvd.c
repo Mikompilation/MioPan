@@ -20,6 +20,7 @@
 #include "../eeiop/cddat.h"         // GetFileSize
 #include "../eeiop/fileload.h"      // FileLoadReqEE / FileLoadIsEnd / AllFileLoadIsEnd
 #include "../../common/utility2.h"  // GetAlignUp
+#include "../../miopan/os/miopan_redraw.h"   /* PORT */
 
 // ──────────────────────────────────────────────────────────────────────
 // Queue a load of file `file_no` to `addr` at the default priority (6).
@@ -28,6 +29,11 @@
 int LoadReq(int file_no, uintptr_t addr)
 {
     unsigned int size;
+
+    if (MioPan_Redrawing() != 0)    /* PORT: done when it was first drawn */
+    {
+        return -1;
+    }
 
     size = GetFileSize(file_no);
     if (size != 0)

@@ -54,6 +54,7 @@
 #include <libvu0.h>
 #include <math.h>
 #include <stdio.h>
+#include "../../miopan/os/miopan_redraw.h"   /* PORT: MIOPAN_REDRAWN */
 
 /* Load-request id of the sky pak (mst.pak's sky slot). */
 #define MAPSKY_LOAD_REQ         0x9d
@@ -1139,6 +1140,7 @@ static void MapSkyDrawTen(MAP_SKY_ST *skp, float *rot)
         {  24000.0f, 0.0f,  24000.0f, 1.0f },
         { -24000.0f, 0.0f,  24000.0f, 1.0f },
     };
+    MIOPAN_REDRAWN(tes);
     int move;
     int iWork;
     int tu[4];
@@ -1312,3 +1314,17 @@ uintptr_t MapSkyInit(uintptr_t mst_addr)
 
     return LoadReqGetAddr(MAPSKY_LOAD_REQ, mst_addr, (int *)0);         /* 981 */
 }
+
+/* PORT: what drawing changes here, saved to draw a frame again. */
+MIOPAN_REDRAWN(MapSkyPers);
+MIOPAN_REDRAWN(MapSkyRotY);
+MIOPAN_REDRAWN(MapSkyTex0);
+MIOPAN_REDRAWN(MapSkyFrame);
+MIOPAN_REDRAWN(MapSkyDatAddr);
+MIOPAN_REDRAWN(MapSkyTopAddr);
+MIOPAN_REDRAWN(MapSkyHostScrollFrac);
+MIOPAN_REDRAWN(MapSkyX);
+MIOPAN_REDRAWN(MapSkyDp);
+MIOPAN_REDRAWN(MapSkyFlg);
+MIOPAN_REDRAWN(MapSkyAlpha);
+MIOPAN_REDRAWN(MapSkyDatList);

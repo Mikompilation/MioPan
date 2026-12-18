@@ -52,6 +52,7 @@
 #include <limits.h>
 #include <stdio.h>
 #include <string.h>
+#include "../../miopan/os/miopan_redraw.h"   /* PORT */
 
 /* Largest skeleton the frame buffers are sized for. */
 #define BONE_MAX        0x3c
@@ -2425,3 +2426,42 @@ void motGetLocalWorldMatrix(float (*LocalWorld)[4], u_int *mpk_p, int BoneId)
 {
     sceVu0CopyMatrix(LocalWorld, ((SGDFILEHEADER*)&mpk_p[8])->pCoord[BoneId].matLocalWorld);
 }
+
+/* PORT: what drawing changes here, saved to draw a frame again. */
+MIOPAN_REDRAWN(ani_mdl);
+
+/* PORT: the part of an animation its record only points at: the pair of keys
+ * being blended, the morph channels, and the cloth.  Ghosts and butterflies are
+ * animated by the code that draws them, and two of a kind share one model, so
+ * it has to be posed for each of them again. */
+static void motRedrawList(void)
+{
+    for (ANI_CTRL &ani_ctrl : ani_mdl)
+    {
+        if (ani_ctrl.use == 0 || ani_ctrl.mot.dat == nullptr)
+        {
+            continue;
+        }
+        if (ani_ctrl.mot.rst0 != nullptr)
+        {
+            MioPan_RedrawKeepNow(ani_ctrl.mot.rst0,
+                                 2 * motGetBoneNum(ani_ctrl.mot.dat) * sizeof(RST_DATA));
+        }
+        MioPan_RedrawKeepNow(ani_ctrl.mim, ani_ctrl.mim_num * sizeof(MIME_CTRL));
+        MioPan_RedrawKeepNow(ani_ctrl.bgmim, ani_ctrl.bg_num * sizeof(MIME_CTRL));
+        MioPan_RedrawKeepNow(ani_ctrl.wmim, ani_ctrl.wmim_num * sizeof(WMIM_CTRL));
+
+        if (ani_ctrl.cloth_ctrl == nullptr || manmdl_dat[ani_ctrl.mdl_no].cdat == nullptr)
+        {
+            continue;
+        }
+        MioPan_RedrawKeepNow(ani_ctrl.collision_ctrl, sizeof(COLLISION_CTRL));
+        for (CLOTH_CTRL *cloth = ani_ctrl.cloth_ctrl; cloth->cdat->dat != nullptr; cloth++)
+        {
+            MioPan_RedrawKeepNow(cloth, sizeof(*cloth));
+            MioPan_RedrawKeepNow(cloth->particle, cloth->p_num * sizeof(C_PARTICLE));
+            MioPan_RedrawKeepNow(cloth->spring, cloth->spring_num * sizeof(SPRING));
+        }
+    }
+}
+[[maybe_unused]] static const int mot_redraw_listed = MioPan_RedrawKeepList(motRedrawList);

@@ -31,6 +31,7 @@
 #include "../../common/ol_load.h"            /* ol_loadGetHeap / ol_loadFreeHeap */
 #include "../../common/packfile.h"           /* GetFileInPak */
 #include "../graph3d/sgd_types.h"            /* SGDFILEHEADER / _VECTORDATA */
+#include "../../miopan/os/miopan_redraw.h"   /* PORT */
 
 #define MORPH_CTRL_MAX  15
 
@@ -976,3 +977,7 @@ static int MorphSetWorkNo(ANI_CTRL *ani_ctrl)
 
     return 1;                                                       /* 1018 */
 }
+
+/* PORT: what drawing changes here, saved to draw a frame again. */
+MIOPAN_REDRAWN(morph_ctrl);
+MIOPAN_REDRAWN(now_work);

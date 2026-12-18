@@ -32,6 +32,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "../../graphics/graph3d/g3dxVu0.h" /* g3dxVu0CopyVector */
+#include "../../miopan/os/miopan_redraw.h"   /* PORT: MIOPAN_REDRAWN */
 
 enum
 {
@@ -643,3 +644,8 @@ void MapPutForEachModel(void (*func)(u_int *addr, MAPPUT_MATRIX mat, void *user)
         }
     }
 }
+
+/* PORT: what drawing changes here, saved to draw a frame again. */
+MIOPAN_REDRAWN(MapPutList);
+MIOPAN_REDRAWN(MapPutNowDraw);
+MIOPAN_REDRAWN(MapPutSt);

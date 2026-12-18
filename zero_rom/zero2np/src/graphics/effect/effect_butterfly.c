@@ -31,6 +31,7 @@
 #include "../motion/motion.h"
 #include "../../common/utility.h"               /* GetTrgtRotType2 / GetDistV2 */
 #include "../../sdk/libvu0.h"
+#include "../../miopan/os/miopan_redraw.h"   /* PORT: MIOPAN_REDRAWN */
 
 /* The butterfly model and animation, by mmanage id. */
 #define BUTTERFLY_MODEL_NO      5
@@ -1199,3 +1200,9 @@ void EffectButterflyParticleAllCut(void)                        /* 1244 */
         pCell = pNext;
     }
 }                                                               /* 1253 */
+
+/* PORT: what drawing changes here, saved to draw a frame again. */
+MIOPAN_REDRAWN(ButterflyTargetParamTbl);
+MIOPAN_REDRAWN(ButterFlyDispCtrl);
+MIOPAN_REDRAWN(ButterflyLight);
+MIOPAN_REDRAWN(ButterFlyParticleCtrl);

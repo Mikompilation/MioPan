@@ -23100,4 +23100,68 @@ void MioPan_RendererCountTextureReplay(void)
 {
     g_resident_texture_replays++;
 }
+
+int MioPan_RendererDrawSignatures(MioPan_DrawSignature *out, int max)
+{
+    const auto mix = [](uint64_t hash, const void *data, size_t size) {
+        const unsigned char *bytes = static_cast<const unsigned char *>(data);
+        for (size_t i = 0; i < size; i++)
+        {
+            hash = (hash ^ bytes[i]) * 1099511628211ull;
+        }
+        return hash;
+    };
+
+    const int count = (int)g_draws.size();
+    for (int i = 0; i < count && i < max; i++)
+    {
+        const DrawCommand &draw = g_draws[(size_t)i];
+        uint64_t hash = 1469598103934665603ull;
+        const int state[] = {
+            draw.source, draw.texture_width, draw.texture_height, draw.depth_test,
+            draw.depth_compare, draw.repeat_uv, draw.transform_mesh,
+            (int)draw.blend_mode, draw.depth_write, draw.shadow_caster,
+            draw.shadow_receiver, draw.finder_mask,
+        };
+        hash = mix(hash, state, sizeof(state));
+        hash = mix(hash, draw.alpha_test, sizeof(draw.alpha_test));
+        uint64_t place = 1469598103934665603ull;
+        uint64_t data = 1469598103934665603ull;
+        if (draw.transform_mesh)
+        {
+            place = mix(place, draw.mvp, sizeof(draw.mvp));
+            place = mix(place, draw.model, sizeof(draw.model));
+        }
+        unsigned int vertices = draw.vertex_count;
+        if (draw.resident_mesh)
+        {
+            vertices = draw.index_count;
+            hash = mix(hash, &draw.first_index, sizeof(draw.first_index));
+            hash = mix(hash, &draw.index_count, sizeof(draw.index_count));
+            if ((size_t)draw.first_mesh_colour + draw.resident_vertex_count <=
+                g_mesh_colours.size())
+            {
+                data = mix(data, g_mesh_colours.data() + draw.first_mesh_colour,
+                           draw.resident_vertex_count * sizeof(MeshColour));
+            }
+        }
+        else if ((size_t)draw.first_vertex + draw.vertex_count <= g_vertices.size())
+        {
+            data = mix(data, g_vertices.data() + draw.first_vertex,
+                       draw.vertex_count * sizeof(SpriteVertex));
+        }
+
+        out[i].place = place;
+        out[i].data = data;
+        hash = mix(hash, &place, sizeof(place));
+        out[i].hash = mix(hash, &data, sizeof(data));
+        out[i].vertices = vertices;
+        out[i].texture_width = draw.texture_width;
+        out[i].texture_height = draw.texture_height;
+        out[i].kind = draw.shadow_caster || draw.shadow_receiver ? 2
+                      : draw.transform_mesh ? 1 : 0;
+        out[i].blend = (int)draw.blend_mode;
+    }
+    return count;
+}
 }

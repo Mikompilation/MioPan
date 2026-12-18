@@ -1,6 +1,6 @@
 # Plan: a 60 Hz simulation step that scales to any rate
 
-Status: **stages 0 to 2 are built and pass; stages 3-7 are not started.** Written
+Status: **stages 0 to 3 are built and pass; stages 4-7 are not started.** Written
 2026-12-18 from reading the code. Paths are relative to `zero_rom/zero2np/src/`.
 
 This revisits "Option 1" in `SKILL.md` Part 5, which was rejected because it
@@ -255,6 +255,57 @@ look like the 30 Hz game, drawn twice.
 
 **Done when** the check is clean and discrete state matches the 30 Hz replay
 exactly. This is the stage that proves the approach.
+
+**Built 2026-12-18, and not the way the list above says.** Gating about sixty
+effect functions one by one would have touched the ROM's code everywhere.
+Instead a frame is **drawn again** (`miopan/os/miopan_redraw.h`):
+
+1. Before a whole frame draws, the state its drawing changes is saved.
+2. A tick in between puts that state back, gives the drawing the random numbers
+   it had, and runs the same code: same counters, same particles, same one-frame
+   requests, so the same picture.
+3. Afterwards the state is set to how the first drawing left it, so nothing the
+   second one did or was told can reach the logic.
+
+`one_Story_Normal()` is split into logic, on whole frames, and
+`StoryNormalDraw()`, on every tick. `GID_STORY_NORMAL` is on the allowlist, so
+**`MIOPAN_STEP=2` now ticks normal play at 60 Hz**; without it nothing changes.
+
+What later stages can rely on, and have to keep true:
+
+- A static that drawing changes needs `MIOPAN_REDRAWN(name)`. Blocks in PS2
+  memory are listed at save time (`motRedrawList()` in `motion.c`: keys being
+  blended, morph channels, cloth).
+- **Ghosts and butterflies are animated by their drawing**, and two of a kind
+  share one model, so posing cannot simply be skipped the second time.
+- `MioPan_Redrawing()` keeps out what cannot be put back: sounds, file loads,
+  rumble, texture coordinates moved in a model, and pictures kept for later (the
+  cross-fade's old view, the blur trail).
+- The sound exchange and the events window's jumps go by the whole frame.
+- Stage 4 can move the camera on a tick in between: drawing again projects the
+  effects through whatever camera is current.
+
+**The checks, and how to run them.** `MIOPAN_DRAW_CHECK=<file>` with
+`tools/replay/drawcheck.py` compares all of the game's variables, the emulated
+RAM and the draw list around every redraw. `MIOPAN_DRAW_CHECK_WHOLE=1` lists what
+a whole frame's drawing changes instead, which is what has to be registered. Run
+it when drawing code changes: a hole need not show in a given recording.
+
+Measured on the 11 recordings (62,058 frames):
+
+| | |
+|---|---|
+| State at 30 Hz and at 60 Hz against stage 0 | every column equal, both |
+| Variables and RAM changed by 39,387 redraws | none |
+| Draws that flicker | none |
+| Draws that differ | 93: a light shaft's scroll, one frame ahead (54); an item in Mio's hand, most likely its shadow trailing a frame in the original (36); the full-screen warp, not explained (3) |
+| Pacing in play | 16.67 ms a tick, with and without display smoothing |
+| Work per tick, chapter 9 | about 6 ms, the same as at 30 Hz, so twice as much a second |
+
+Not checked: textures captured from the screen are not compared, only the draws
+that use them, so the blur trail was reasoned about and not measured. The item
+pick-up, thunder, door-seal and screen-saver effects barely appear in these
+recordings. PAL has not been run.
 
 ### 4. Mio, cameras and aiming
 

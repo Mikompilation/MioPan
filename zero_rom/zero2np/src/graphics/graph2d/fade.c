@@ -21,6 +21,7 @@
 
 #include <string.h>                 // memset
 #include <stdio.h>                  // printf
+#include "../../miopan/os/miopan_redraw.h"   /* PORT: MIOPAN_REDRAWN */
 
 // ──────────────────────────────────────────────────────────────────────
 // Fade-control state block.
@@ -164,3 +165,6 @@ void FadeOutReq(u_char r, u_char g, u_char b, u_int fade_out_time)
     fade_ctrl.change_alp = (u_char)(0x80 / (int)fade_out_time);
     fade_ctrl.alpha = (u_char)(0x80 % (int)fade_out_time);
 }
+
+/* PORT: what drawing changes here, saved to draw a frame again. */
+MIOPAN_REDRAWN(fade_ctrl);

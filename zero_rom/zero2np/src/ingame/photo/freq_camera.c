@@ -21,6 +21,7 @@
 #include "freq_camera.h"
 
 #include "../../graphics/graph3d/gra3d.h"        /* gra3dGetCamera */
+#include "../../miopan/os/miopan_redraw.h"   /* PORT: MIOPAN_REDRAWN */
 
 /* --------------------------------------------------------------------------
  *  The two curves.
@@ -145,3 +146,6 @@ float GetFreqCamera(void)
 
     return 0.0f;                                                        /* 127 */
 }                                                                       /* 129 */
+
+/* PORT: what drawing changes here, saved to draw a frame again. */
+MIOPAN_REDRAWN(freq_cam_wrk);

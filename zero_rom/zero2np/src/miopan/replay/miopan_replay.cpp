@@ -115,6 +115,7 @@ void Quit(const char *why)
         return;
     }
     g_quitting = true;
+    MioPan_DrawCheckEnd();
     SDL_Log("MioPan replay: %s after %u ticks (%u of normal play), %u values missing",
             why, g_tick, g_play_tick, g_missing);
 
@@ -499,6 +500,7 @@ void MioPan_ReplayBeginTick(void)
 
 void MioPan_ReplayEndTick(void)
 {
+    MioPan_DrawCheckTick();
     if (g_quitting || MioPan_StepFrame() == 0)
     {
         return;

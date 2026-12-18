@@ -22,6 +22,7 @@
 #include "miopan_ui_events.h"
 
 #include "miopan_event_jump.h"
+#include "../os/miopan_step.h"
 
 #include "../../ingame/event/prg/ev_get.h"  /* EV_TBL_OPEN_COND / EV_TBL_CLOSE_COND */
 #include "../../ingame/event/prg/ev_main.h" /* EV_STATE_*                          */
@@ -573,7 +574,11 @@ void DrawEventsMenuItem()
 
 void DrawEventsWindow()
 {
-    MioPanEvents::Step();
+    /* A jump is logic, and goes by the original frame like the rest of it. */
+    if (MioPan_StepFrame() != 0)
+    {
+        MioPanEvents::Step();
+    }
 
     if (!g_show_events)
     {

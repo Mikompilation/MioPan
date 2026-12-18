@@ -26,6 +26,7 @@
 #include "../graph3d/g3dxVu0.h"                 /* g3dxVu0CopyVector */
 #include "../graph3d/gra3d.h"                   /* gra3dGetCamera / gra3dcamGetPosition */
 #include "../../sdk/libvu0.h"
+#include "../../miopan/os/miopan_redraw.h"   /* PORT: MIOPAN_REDRAWN */
 
 /* --------------------------------------------------------------------------
  *  The nine authored presets.                            ROM 87 / 100 / 114
@@ -1234,3 +1235,9 @@ static void Torch2BigFreaDraw(const float *Position, float ScaleX, float ScaleY,
                    ScaleX * 100.0f, ScaleY * 100.0f,
                    (u_char)R, (u_char)G, (u_char)B, (u_char)Alpha); /* 1199 */
 }                                                                   /* 1203 */
+
+/* PORT: what drawing changes here, saved to draw a frame again. */
+MIOPAN_REDRAWN(TorchParamTbl);
+MIOPAN_REDRAWN(TorchBurstParamTbl);
+MIOPAN_REDRAWN(TorchSparkParamTbl);
+MIOPAN_REDRAWN(Torch2BigFreaCtrl);

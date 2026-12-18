@@ -74,6 +74,7 @@
 #include "../subtitle/subtitle.h"
 #include "../../graphics/obj_draw_ctrl.h"       /* GetEneDrawFLG               */
 #include "../../graphics/graph3d/g3dxVu0.h" /* g3dxVu0CopyVector */
+#include "../../miopan/os/miopan_redraw.h"   /* PORT */
 
 /* --------------------------------------------------------------------------
  *  Module state
@@ -3630,3 +3631,6 @@ static int EneItukiMepatiCtrl(ANI_CTRL *ani_ctrl)                       /* 4015 
     no = GetRandValI(200);
     return 1;                                                           /* 4033 */
 }
+
+/* PORT: what drawing changes here, saved to draw a frame again. */
+MIOPAN_REDRAWN(ene_wrk);

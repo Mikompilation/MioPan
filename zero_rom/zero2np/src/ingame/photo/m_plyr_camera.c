@@ -30,6 +30,7 @@
 #include "m_plyr_camera.h"
 
 #include <float.h>                                  /* FLT_MAX */
+#include "../../miopan/os/miopan_redraw.h"   /* PORT */
 
 CNPlyrCamera m_plyr_camera;                         /* data 319ad8 */   /* 4 */
 
@@ -85,3 +86,6 @@ CFVariable::CFVariable(void)
  *
  * CNPlyrCamera::SetUp / Init / Release / Main / Draw were stubbed here too;
  * they belong to n_plyr_camera.o and are reconstructed in n_plyr_camera.c. */
+
+/* PORT: what drawing changes here, saved to draw a frame again. */
+MIOPAN_REDRAWN(m_plyr_camera);

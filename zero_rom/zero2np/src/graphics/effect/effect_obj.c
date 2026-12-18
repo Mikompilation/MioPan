@@ -67,6 +67,7 @@
 #include "../../miopan/miopan_memory.h"         /* MioPan_GetHostPointer */
 #include "../../miopan/rendering/miopan_renderer.h"
 #include "../../sdk/libvu0.h"
+#include "../../miopan/os/miopan_redraw.h"   /* PORT: MIOPAN_REDRAWN */
 
 /* ==========================================================================
  *  Live state
@@ -1053,8 +1054,11 @@ static u_char SubPartsDeform1(EFFECT_CONT *ec, u_char num, int page, int sbj,
     static float r2;                                            /* sdata 3efde4 */
     static float renz = 1.0f;                                   /* sdata 3efde8 */
     static int   passflg_data[10];                              /* rdata 3a6648 */
+    MIOPAN_REDRAWN(passflg_data);
     static reference_fixed_array<int, 10> passflg(passflg_data); /* sbss 3f4bb0 */
+    MIOPAN_REDRAWN(passflg);
     static float passcnt[10];                                   /* data 2fbb70 */
+    MIOPAN_REDRAWN(passcnt);
 
     EFFINFO2    *pefi;
     u_char       ret_num;
@@ -1821,6 +1825,7 @@ static u_char SubPartsDeform2(EFFECT_CONT *ec, u_char num, int page, int sbj,
                               float spd, float rate, float trate)
 {
     static fixed_array<EFFINFO2, 5> pefi_once;                  /* bss 42f480 */
+    MIOPAN_REDRAWN(pefi_once);
 
     EFFINFO2    *pefi;
     u_char       ret_num;
@@ -2328,6 +2333,7 @@ int GetCornHitCheck2(float *bpos, float power, float *rrate, float *lrate)
 void SetRenzFlare(EFFECT_CONT *ec)
 {                                                               /* 2022 */
     static float f1bk;                                          /* sdata 3efdf0 */
+    MIOPAN_REDRAWN(f1bk);
 
     float        wlm[4][4];
     float        slm[4][4];
@@ -2877,7 +2883,10 @@ void EffectLightComeInExecOne(LIGHT_COME_IN_DATA *pData, int AlphaCalcMode)
         pData->TotalS += AddS;                                  /* 2463 */
         pData->TotalT += AddT;                                  /* 2464 */
 
-        gra3dChangeST((SGDFILEHEADER*)pData->pSgdTop, AddS, AddT);              /* 2466 */
+        if (MioPan_Redrawing() == 0)     /* PORT: moved in the model, and moved */
+        {
+            gra3dChangeST((SGDFILEHEADER*)pData->pSgdTop, AddS, AddT);              /* 2466 */
+        }
 
         AlphaRate = EffectLightComeInCalcAlphaRateCamDir(pData->pSgdTop); /* 2470 */
 
@@ -3016,6 +3025,7 @@ void EffectWaterFlowRegist(void *pSgdTop, int Id, int MoveType)
         { -7350.0f,  2475.0f, 16450.0f, 1.0f },
         { -6425.0f, -5500.0f, 36207.0f, 1.0f }
     };
+    MIOPAN_REDRAWN(SePosition);
 
     WATER_FLOW_DATA WaterFlowData;
     int Alpha;
@@ -3158,7 +3168,10 @@ static void EffectWaterFlowExecOne(WATER_FLOW_DATA *pData)
         pData->TotalS += AddS;                                  /* 3484 */
         pData->TotalT += AddT;                                  /* 3485 */
 
-        gra3dChangeST((SGDFILEHEADER*)pData->pSgdTop, AddS, AddT);              /* 3487 */
+        if (MioPan_Redrawing() == 0)     /* PORT: moved in the model, and moved */
+        {
+            gra3dChangeST((SGDFILEHEADER*)pData->pSgdTop, AddS, AddT);              /* 3487 */
+        }
 
         EffectWaterFlowChangeCtrl(pData);                       /* 3489 */
     }
@@ -4438,3 +4451,12 @@ TOUROU_BASE_DATA *EffectTourouBaseGetDataPtr(void *pSgdTop)
 
     return (TOUROU_BASE_DATA *)nullptr;                         /* 4375 */
 }                                                               /* 4377 */
+
+/* PORT: what drawing changes here, saved to draw a frame again. */
+MIOPAN_REDRAWN(init_pdef2);
+MIOPAN_REDRAWN(efi);
+MIOPAN_REDRAWN(LightComeInCtrl);
+MIOPAN_REDRAWN(ModelAlphaChangeList);
+MIOPAN_REDRAWN(TourouBaseList);
+MIOPAN_REDRAWN(TourouFreaList);
+MIOPAN_REDRAWN(WaterFlowList);

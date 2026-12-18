@@ -45,6 +45,7 @@
 #include <string.h>
 #include <mathf.h>
 #include <algorithm>           /* std::sort / std::max_element / std::min */
+#include "../../miopan/os/miopan_redraw.h"   /* PORT */
 
 #define SPR_PTR(byteoff, type) ((type *)&g_sceScratchpad[(byteoff) / 4])
 #define SPR_FMATRIX(byteoff)  ((float (*)[4])&g_sceScratchpad[(byteoff) / 4])
@@ -3890,3 +3891,6 @@ void MioPan_ProbeDumpCharLights(const char *where, const float *vRef)
                (double)rL.vSpecular[0], (double)rL.vSpecular[1], (double)rL.vSpecular[2]);
     }
 }
+
+/* PORT: what drawing changes here, saved to draw a frame again. */
+MIOPAN_REDRAWN(s_Fog);

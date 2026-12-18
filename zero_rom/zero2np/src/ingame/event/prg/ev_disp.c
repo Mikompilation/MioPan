@@ -35,6 +35,7 @@
 #include "../../../system/eeiop/cddat.h"            // GetFileSize
 #include "../../../system/eeiop/fileload.h"         // FileLoadReqEE / FileLoadIsEnd2
 #include "../../../system/os/system.h"              // GetLanguage
+#include "../../../miopan/os/miopan_redraw.h"   /* PORT: MIOPAN_REDRAWN */
 
 static EV_DISP2D_CTRL    ev_disp2d_ctrl;    /* bss 478fa8 */
 static EV_CHAPTER_DISP   ev_chapter_disp;   /* sbss 3f4c20 */
@@ -107,6 +108,14 @@ void EvDispMain(void)
 
 static void EvDisp2DMain(void)
 {                                                                       /* 183 */
+    /* PORT: drawn again, the image is up or it is not: no loading, and nothing
+     * to draw from once the last frame of the fade has let the data go. */
+    if (MioPan_Redrawing() != 0 &&
+        (ev_disp2d_ctrl.step == 0 || ev_disp2d_ctrl.step == 3 || ev_disp2d_addr == nullptr))
+    {
+        return;
+    }
+
     if (ev_disp2d_ctrl.step == 0)                                       /* 186 */
     {
         EvDisp2DDataLoadReq();                                          /* 187 */
@@ -313,6 +322,14 @@ void EvDisp2DEndReq(int fade_out_time)
 
 static void EvChapterDispMain(void)
 {                                                                       /* 444 */
+    /* PORT: drawn again, the image is up or it is not: no loading, and nothing
+     * to draw from once the last frame of the fade has let the data go. */
+    if (MioPan_Redrawing() != 0 &&
+        (ev_chapter_disp.step == 0 || ev_chapter_disp.step == 3 || chapter_load_addr == nullptr))
+    {
+        return;
+    }
+
     if (ev_chapter_disp.step == 0)                                      /* 447 */
     {
         EvChapterDataLoadReq();                                         /* 448 */
@@ -565,3 +582,8 @@ void EvItemNameDispEndReq(int fade_out_time)
     ev_item_name_disp.fade_time = fade_out_time;                        /* 751 */
     ev_item_name_disp.timer     = 0;                                    /* 752 */
 }
+
+/* PORT: what drawing changes here, saved to draw a frame again. */
+MIOPAN_REDRAWN(ev_disp2d_ctrl);
+MIOPAN_REDRAWN(ev_chapter_disp);
+MIOPAN_REDRAWN(ev_item_name_disp);

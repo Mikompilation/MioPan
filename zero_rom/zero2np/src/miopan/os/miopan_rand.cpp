@@ -41,4 +41,9 @@ unsigned long long MioPan_RandState(void)
     return (unsigned long long)g_rand_state;
 }
 
+void MioPan_RandRestore(unsigned long long state)
+{
+    g_rand_state = (Uint64)state;
+}
+
 } // extern "C"

@@ -41,6 +41,7 @@
 #include "../../system/eeiop/cddat.h"               /* RKS10_PK2            */
 
 #include <string.h>                                 /* strcmp               */
+#include "../../miopan/os/miopan_redraw.h"   /* PORT */
 
 /* sdata 3eee40 / 3eee48 / 3eee50 -- read out of the ELF, not guessed. */
 float MapLightPower     = 0.999999f;
@@ -1060,3 +1061,7 @@ int MapMeiProc(void)
 
     return 0;                                                           /* 849 */
 }                                                                       /* 850 */
+
+/* PORT: what drawing changes here, saved to draw a frame again. */
+MIOPAN_REDRAWN(MapMeiHead);
+MIOPAN_REDRAWN(MapMeiWork);

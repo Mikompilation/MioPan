@@ -1713,6 +1713,21 @@ int MioPan_RendererDrawIndexedMesh(const void *owner,
                                    const MioPanLightState *fragment_lights);
 void MioPan_RendererInvalidateMeshCache(const void *owner);
 
+/* For miopan/replay/miopan_drawcheck.cpp: what this frame's draw list holds,
+ * one entry a draw.  Answers how many there are; fills in at most `max`. */
+typedef struct MioPan_DrawSignature
+{
+    unsigned long long hash;        /* everything that decides its pixels */
+    unsigned long long place;       /* just the matrices                  */
+    unsigned long long data;        /* just the vertices or their colours */
+    unsigned int       vertices;
+    int                texture_width;
+    int                texture_height;
+    int                kind;        /* 0 2D, 1 3D, 2 shadow */
+    int                blend;
+} MioPan_DrawSignature;
+int MioPan_RendererDrawSignatures(MioPan_DrawSignature *out, int max);
+
 #ifdef __cplusplus
 }
 #endif

@@ -331,8 +331,13 @@ GPHASE_ENUM pre_super(GPHASE_ENUM super)
 GPHASE_ENUM after_super(GPHASE_ENUM result)
 {
     (void)result;
-    EachDebugMain();
-    ee_iopMain();
+    if (MioPan_StepFrame() != 0)
+    {
+        /* PORT: both go by the original frame.  The sound status the game reads
+         * then stands still for as long as the frame does. */
+        EachDebugMain();
+        ee_iopMain();
+    }
     SendDMAMain();
 
     return (GPHASE_ENUM)(CheckSoftReset() != GPHASE_CONTINUE);
