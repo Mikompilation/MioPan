@@ -40,7 +40,10 @@ static void _sceVu0ecossin(int sign, float t, float* sin, float* cos)
 
 void sceVu0ScaleVectorXYZ(sceVu0FVECTOR v0, sceVu0FVECTOR v1, float s)
 {
+    /* lqc2 / vmulx.xyz / sqc2 (0x28ab48): W is not scaled, but it is stored. */
+    const float w = v1[3];
     glm_vec3_scale(v1, s, v0);
+    v0[3] = w;
 }
 
 void sceVu0AddVector(sceVu0FVECTOR v0, const sceVu0FVECTOR v1,
