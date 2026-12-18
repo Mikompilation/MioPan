@@ -24,6 +24,8 @@ extern "C" {
  *   MIOPAN_RECORD_SCRIPT=<file>   press buttons from a script while recording
  *   MIOPAN_RECORD_TICKS=<n>       stop and quit after n ticks of normal play
  *   MIOPAN_USER_DIR=<dir>         settings and saves of their own (any run)
+ *   MIOPAN_STEP=<n>               n ticks an original frame (miopan_step.h); a
+ *                                 recording is always made at 1
  *
  * tools/replay/ has the driver and the comparison.
  */
@@ -61,7 +63,8 @@ int MioPan_ReplayUnpaced(void);
  */
 void MioPan_ReplayValue(int channel, void *value, int size);
 
-/* Around one GPhaseSysMain(). */
+/* Around one GPhaseSysMain().  Rows and recorded values go by the original
+ * frame, so runs at different rates line up. */
 void MioPan_ReplayBeginTick(void);
 void MioPan_ReplayEndTick(void);
 

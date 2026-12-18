@@ -23,6 +23,7 @@
 #include "../graph3d/ctl/fixed_array.h"
 #include "../../common/packfile.h"              /* GetFileInPak              */
 #include "../../common/variable.h"              /* sys_wrk                   */
+#include "../../miopan/os/miopan_step.h"          /* MioPan_StepFrameCount     */
 #include "../../common/zero2_util.h"            /* sceVu0* helpers           */
 
 #include <stdio.h>
@@ -940,7 +941,8 @@ static int motClothWind(CLOTH_CTRL *cloth)
 
     sceVu0ScaleVector(wind, cloth->w_ctrl.dir, cloth->w_ctrl.pow);      /* 1790 */
 
-    t = (int)sys_wrk.count % cloth->w_ctrl.cycle;                       /* 1791 */
+    /* PORT: sys_wrk.count in the ROM; original frames, not ticks. */
+    t = (int)MioPan_StepFrameCount() % cloth->w_ctrl.cycle;             /* 1791 */
 
     if (t == 0)                                                         /* 1793 */
     {
@@ -1346,7 +1348,8 @@ void acsRopeMoveWind(ROPE_CTRL *rope, char dir_cng)
     float wind[4];
     u_int i;
 
-    if ((dir_cng != 0) && (sys_wrk.count % 90 == 0))                    /* 553 */
+    /* PORT: sys_wrk.count in the ROM, here and below; original frames. */
+    if ((dir_cng != 0) && (MioPan_StepFrameCount() % 90 == 0))          /* 553 */
     {
         if (motGetRandom(1.0f, -1.0f) > 0.0f)                           /* 554 */
         {
@@ -1356,7 +1359,7 @@ void acsRopeMoveWind(ROPE_CTRL *rope, char dir_cng)
 
     sceVu0ScaleVector(wind, rope->dir, rope->pow);                      /* 571 */
 
-    if ((sys_wrk.count % 120) < 40)                                     /* 575 */
+    if ((MioPan_StepFrameCount() % 120) < 40)                           /* 575 */
     {
         for (i = 0; i < rope->p_num; i++)                               /* 578 */
         {

@@ -43,6 +43,7 @@
 #include "eecdvd.h"                 // LoadReq / FileLoadReqEE / GetFileSize
 #include "../eeiop/cddat.h"         // cddatInit + CD_DAT_TBL / FNAME_DAT tables
 #include "../../common/variable.h"  // sys_wrk / opt_wrk (SYS_WRK / OPTION_WRK)
+#include "../../main/gphase.h"      // PORT: GPhaseRunsFine / GPhaseIsSettled
 #include "eeException.h"            // eeexception* / iopexception* / IOPEXCEPTIONCREATIONDATA
 #include "../eeiop/snd3d.h"         // snd3DSetEnvironment / SND_3D_ENV / SND_3D_SET
 #include "../eeiop/sndbank.h"       // SndBank* sound-bank API
@@ -50,7 +51,8 @@
 #include "../../graphics/graph2d/graph2d.h" // InitGraph2dEFrame / DrawPerformanceCounter2
 #include "../../miopan/miopan_profiler.h"
 #include "../../miopan/os/miopan_pacing.h" // host V-blank wait override (measurement harness)
-#include "../../miopan/replay/miopan_replay.h"   // MioPan_ReplayUnpaced
+#include "../../miopan/os/miopan_step.h"          // MioPan_StepPlan / StepAdvance
+#include "../../miopan/replay/miopan_replay.h"   // MioPan_ReplayActive / Unpaced
 #include "../../miopan/rendering/miopan_renderer.h"
 #include "../../graphics/graph3d/gra3d.h" // gra3dPublishFlashlight
 #include "../pad/pad.h"             // InitPad / PadAnalog*
@@ -9789,7 +9791,11 @@ static void vfunc(void)
      * game's own value whenever it is off, which is always unless somebody has
      * gone into the profiler menu.  It is checked per frame rather than latched
      * because movie.c rewrites the game's value every frame of a movie. */
-    wait_num = MioPan_ResolveVBlankWait(SYSTEM_VBLANK_WAIT_NUM);
+    /* PORT: and where the running phase can take less than an original frame
+     * at a time, the wait is for its share of the fields (miopan_step.h). */
+    const int fields = MioPan_StepPlan(SYSTEM_VBLANK_WAIT_NUM, GPhaseRunsFine(),
+                                       GPhaseIsSettled() == 0);
+    wait_num = MioPan_ResolveVBlankWait(fields);
     count = 0;
     wait_calls = 0;
     wait_ticks = 0;
@@ -9825,6 +9831,10 @@ static void vfunc(void)
     wait_calls++;
 
     MioPan_ProfilerRecordVblankPacing(wait_ticks, count, wait_calls, wait_num);
+
+    /* A field missed goes into the next tick -- except in a replay, where how
+     * busy this machine is must not show. */
+    MioPan_StepAdvance(MioPan_ReplayActive() != 0 ? fields : count + wait_calls);
 
     c_zero2_perf_cnt.FrameInit();
     sys_wrk.count++;

@@ -89,8 +89,9 @@ void PutVector(const char *prefix, const float *v)
 }
 
 /* FNV-1a, a word at a time.  Some blocks hold pointers, and where the
- * emulated RAM and the program are loaded changes every run: those go in as
- * the place they point to. */
+ * emulated RAM and the program are loaded changes every run.  One into the RAM
+ * goes in as the place it points to; one into the program only as that, since
+ * the place is another after every build and builds are what gets compared. */
 uint64_t HashBlock(const unsigned char *data, int size)
 {
     const uintptr_t ram = (uintptr_t)MioPan_GetHostPointer(0x00400000);
@@ -113,7 +114,7 @@ uint64_t HashBlock(const unsigned char *data, int size)
         }
         else if (word - image < image_size)
         {
-            word = 0x2000000000000000ull | (word - image);
+            word = 0x2000000000000000ull;
         }
         hash = (hash ^ word) * 1099511628211ull;
         hash ^= hash >> 32;

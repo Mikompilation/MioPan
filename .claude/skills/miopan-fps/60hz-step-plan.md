@@ -1,6 +1,6 @@
 # Plan: a 60 Hz simulation step that scales to any rate
 
-Status: **stage 0 is built and passes; stages 1-7 are not started.** Written
+Status: **stages 0 and 1 are built and pass; stages 2-7 are not started.** Written
 2026-12-18 from reading the code. Paths are relative to `zero_rom/zero2np/src/`.
 
 This revisits "Option 1" in `SKILL.md` Part 5, which was rejected because it
@@ -137,8 +137,10 @@ How it works, and what later stages have to keep true:
 - **A replay is silent.** The game follows the recorded IOP status, so the live
   sound threads get no commands. With them, a stream was reused before it was
   free and the IOP stopped for good.
-- **Values are matched by order within a tick.** Stage 1 must key them to the
-  original frame instead, so a 60 Hz run can read a 30 Hz recording.
+- **Values are kept by original frame**, matched by order within a tick.
+  Recordings are always made at the original rate; a faster run reads the same
+  block on each of the frame's ticks, and mouse and gyro travel is split
+  between them.
 - The state log has readable columns plus a hash of each block in
   `save_game_data[]`.
 
@@ -164,6 +166,30 @@ stack contents in `plyr_wrk.spd[3]` during animation blends (fixed).
   `:1359`, `mdlwork.c:541`).
 
 **Done when** the stage 0 comparison is identical to before the change.
+
+**Built 2026-12-18.** `miopan/os/miopan_step.{h,cpp}`; its own test is
+`tools/replay/step_test.cpp`. What differs from the sketch above, and what the
+next stages can rely on:
+
+- **The commit rule lives in the wait, not in `GPhaseSysMain()`.** An end
+  callback runs in the tick that queues the change, so holding the change back
+  would have run the old phase again after its own end. Instead, when a change
+  is queued `vfunc()` waits out the rest of the frame, so the next tick is
+  whole. A change queued after the wait (soft reset, end callback) completes
+  the frame on the spot.
+- **`GPhaseRunsFine()`** (`main/gphase.c`) holds the allowlist. It is empty:
+  the game still ticks at the ROM's rate.
+- **`MIOPAN_STEP=2`**, or `replay.py check --step 2`, asks for 60 Hz where the
+  allowlist permits. There is no setting in the menus yet.
+- **In a replay a missed field is ignored**, so a busy machine cannot change
+  the result.
+- The wind's and the rope's clocks and the ghost texture animation count
+  original frames (`MioPan_StepFrameCount()`). `sys_wrk.count` counts ticks.
+
+Checked: 11 recordings made with the stage 0 build, 62,058 ticks, all columns
+equal. With normal play let through temporarily: 60.00 ticks a second, one
+logged row an original frame, and no phase entered on part of one. Not checked:
+PAL, where the same arithmetic gives 50.
 
 ### 2. Input
 

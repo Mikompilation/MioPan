@@ -1,7 +1,9 @@
 /* ==========================================================================
  *  miopan_replay.cpp  (record and replay -- see miopan_replay.h)
  *
- *  The file is a header, then one block per tick:
+ *  The file is a header, then one block per original frame (miopan_step.h).
+ *  A recording is always made at the original rate, one tick a frame; a replay
+ *  may take several, and they all read that frame's block:
  *
  *      "MIOREPL1"  int32 chapter
  *      { uint32 entries  { uint16 channel  uint16 size  bytes } ... } ...
@@ -10,6 +12,7 @@
 #include "miopan_replay.h"
 
 #include "../miopan_ui/miopan_event_jump.h"
+#include "../os/miopan_step.h"
 #include "../../main/gphase.h"
 
 #include <SDL3/SDL.h>
@@ -334,6 +337,11 @@ void Start()
     }
 
     g_mode = Mode::Record;
+    if (MioPan_StepGetDivisions() != 1)
+    {
+        SDL_Log("MioPan replay: recording at the original rate");
+        MioPan_StepSetDivisions(1);
+    }
     if (const char *chapter = Env("MIOPAN_RECORD_CHAPTER"))
     {
         g_chapter = std::atoi(chapter);
@@ -408,6 +416,15 @@ void MioPan_ReplayValue(int channel, void *value, int size)
         {
             entry.used = true;
             std::memcpy(value, entry.bytes.data(), (size_t)size);
+            /* A mouse or a gyro reports how far it went in the frame: each
+             * tick gets its share. */
+            if ((channel == MIOPAN_REPLAY_MOUSE_LOOK ||
+                 channel == MIOPAN_REPLAY_AIM_LOOK) && MioPan_StepDelta() != 1.0f)
+            {
+                float *look = static_cast<float *>(value);
+                look[0] *= MioPan_StepDelta();
+                look[1] *= MioPan_StepDelta();
+            }
             return;
         }
     }
@@ -424,6 +441,15 @@ void MioPan_ReplayValue(int channel, void *value, int size)
 void MioPan_ReplayBeginTick(void)
 {
     Start();
+    if (MioPan_StepStartsFrame() == 0)
+    {
+        /* Still in the same original frame: the same block again. */
+        for (Entry &entry : g_entries)
+        {
+            entry.used = false;
+        }
+        return;
+    }
     g_tick++;
     if (g_mode == Mode::Off || g_quitting)
     {
@@ -464,7 +490,7 @@ void MioPan_ReplayBeginTick(void)
 
 void MioPan_ReplayEndTick(void)
 {
-    if (g_quitting)
+    if (g_quitting || MioPan_StepFrame() == 0)
     {
         return;
     }

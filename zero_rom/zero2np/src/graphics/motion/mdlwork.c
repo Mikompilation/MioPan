@@ -24,6 +24,7 @@
 #include "../../sdk/libgraph.h"              /* SCE_GS_TEX0_1 */
 #include "../graph3d/g3dxVu0.h"         /* g3dxVu0CopyVector */
 #include "../../miopan/rendering/miopan_graph3d.h" /* host texture binding */
+#include "../../miopan/os/miopan_step.h"        /* MioPan_StepFrame */
 
 extern ENE_VRAM_CTRL ene_vram_ctrl[4];
 extern ENE_VRAM_CTRL ene_vram_bak[4];
@@ -538,7 +539,8 @@ void motEneTexAnm(ANI_CTRL *ani_ctrl, u_int work_id)
 
     (void)work_id;
 
-    if (sys_wrk.count & 1)                                          /* 538 */
+    /* PORT: sys_wrk.count & 1 in the ROM: every other original frame. */
+    if (MioPan_StepFrame() != 0 && (MioPan_StepFrameCount() & 1))   /* 538 */
     {
         cnt++;                                                      /* 539 */
     }

@@ -9,6 +9,7 @@
 #include "gphase.h"             // GPHASE_ENUM / GPHASE_ID_ENUM / GPHASE_DAT / GPHASE_SYS
 #include "phasefunc.h"          // extern prototypes for every per-phase callback
 #include "gphase_trace.h"       // PORT-ONLY phase trace (no ROM equivalent)
+#include "../miopan/os/miopan_step.h" // PORT-ONLY MioPan_StepCompleteFrame
 #include "../outgame/title_room.h" // PORT-ONLY title backdrop (see below)
 
 // ──────────────────────────────────────────────────────────────────────
@@ -596,6 +597,14 @@ static GPHASE_ENUM DoJobPhase(int layer)
 
 void GPhaseSysMain(void)
 {
+    // PORT: a phase is entered on a whole original frame.  vfunc() sees to
+    // that for anything queued before it; this is for what was queued after --
+    // the soft reset, an end callback.
+    if (GPhaseIsSettled() == 0)
+    {
+        MioPan_StepCompleteFrame();
+    }
+
     // Snapshot which layers are transitioning this frame.
     SetInitFlag();
 
@@ -691,6 +700,25 @@ int GPhaseIsActive(GPHASE_ID_ENUM id)
     }
 
     return gphase_sys.now[gphase_tbl[id].layer] == id;
+}
+
+// The phases whose ticks may cover less than an original frame.  One belongs
+// here once everything it runs asks miopan_step.h what its tick is worth; none
+// does yet, so the whole game ticks at the ROM's rate.
+
+int GPhaseRunsFine(void)
+{
+    static const GPHASE_ID_ENUM fine_phases[] = { GPHASE_ID_NONE };
+
+    for (GPHASE_ID_ENUM id : fine_phases)
+    {
+        if (id != GPHASE_ID_NONE && GPhaseIsActive(id) != 0)
+        {
+            return 1;
+        }
+    }
+
+    return 0;
 }
 
 // The overlay runs from after_super(), inside DoJobPhase(0): a transition a

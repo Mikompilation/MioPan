@@ -169,4 +169,10 @@ void SetNextGPhase(GPHASE_ID_ENUM id);      /* queue a transition to phase `id` 
  * ------------------------------------------------------------------------ */
 int GPhaseIsActive(GPHASE_ID_ENUM id);      /* `id` is running at its own layer  */
 int GPhaseIsSettled(void);                  /* nothing queued for next frame     */
+
+/* --------------------------------------------------------------------------
+ *  PORT-ONLY: the running phase can be ticked more than once in an original
+ *  frame (miopan/os/miopan_step.h).  Every other phase gets whole ones.
+ * ------------------------------------------------------------------------ */
+int GPhaseRunsFine(void);
 #endif /* _GPHASE_H */
