@@ -65,8 +65,19 @@ void ForEach(Action action)
     }
 }
 
+/* Ask for the ones there are now. */
+void List()
+{
+    g_listed_count = 0;
+    for (void (*list)(void) : Lists())
+    {
+        list();
+    }
+}
+
 bool g_saving = false;  /* a whole frame that may be drawn again is drawing */
 bool g_redrawing = false;
+bool g_saved = false;   /* the last whole frame's state was saved */
 
 int Add(void *data, void *const *pointer, unsigned int size)
 {
@@ -120,13 +131,10 @@ void MioPan_RedrawBegin(int may_redraw)
     if (MioPan_StepFrame() != 0)
     {
         g_saving = may_redraw != 0;
+        g_saved = g_saving;
         if (g_saving)
         {
-            g_listed_count = 0;
-            for (void (*list)(void) : Lists())
-            {
-                list();
-            }
+            List();
             ForEach([](Block &block) { block.Save(); });
         }
         return;
@@ -134,6 +142,15 @@ void MioPan_RedrawBegin(int may_redraw)
 
     g_saving = false;
     g_redrawing = true;
+    if (!g_saved)
+    {
+        /* The rate was raised since the last whole frame drew.  There is
+         * nothing to go back to, and what was saved some other time must not be
+         * put back: draw on from here, and return here. */
+        List();
+        ForEach([](Block &block) { block.Save(); });
+        g_saved = true;
+    }
     ForEach([](Block &block) {
         /* One that has moved since is not the block that was drawn. */
         if (block.saved_from != nullptr && block.saved_from != block.Where())

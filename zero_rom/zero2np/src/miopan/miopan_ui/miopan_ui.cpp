@@ -6,6 +6,8 @@
 #include "miopan_ui_title.h"
 #include "miopan_ui_saves.h"
 #include "../os/miopan_pacing.h"
+#include "../os/miopan_step.h"
+#include "../replay/miopan_replay.h"
 #include "../rendering/miopan_renderer.h"
 #include "../miopan_config.h"
 #include "../io/miopan_input.h"
@@ -1703,7 +1705,7 @@ void PersistSettingsIfChanged()
     /* Every field is 4 bytes, so the struct has no padding and memcmp is a
      * valid comparison.  The assert is here to fail loudly if a future field
      * breaks that rather than letting the compare read indeterminate bytes. */
-    static_assert(sizeof(MioPan_ConfigRenderer) == 42 * sizeof(int),
+    static_assert(sizeof(MioPan_ConfigRenderer) == 43 * sizeof(int),
                   "MioPan_ConfigRenderer gained padding; compare by field");
     static_assert(sizeof(MioPan_ConfigAudio) == 4 * sizeof(int),
                   "MioPan_ConfigAudio gained padding; compare by field");
@@ -3078,6 +3080,22 @@ void DrawGraphicsSettingsMenu()
 
     DrawAntiAliasingMenu();
     DrawFrameSmoothingMenu();
+    /* A recording or a replay needs the rate it was started with. */
+    ImGui::BeginDisabled(MioPan_ReplayActive() != 0);
+    bool sixty = MioPan_StepGetDivisions() > 1;
+    if (ImGui::Checkbox("Run normal play at 60 Hz (experimental)", &sixty))
+    {
+        MioPan_StepSetDivisions(sixty ? 2 : 1);
+    }
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    {
+        ImGui::SetTooltip(
+            "Unfinished.  Normal play ticks and draws 60 times a second,\n"
+            "but Mio, the ghosts and the cameras still move 30 times, so it\n"
+            "does not look smoother yet.  With Frame smoothing on it may\n"
+            "look less smooth.  Menus, messages and cutscenes are unchanged.");
+    }
     ImGui::Separator();
 
     ImGui::TextDisabled("Static mesh shading");

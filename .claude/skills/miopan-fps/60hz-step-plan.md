@@ -180,7 +180,7 @@ next stages can rely on:
 - **`GPhaseRunsFine()`** (`main/gphase.c`) holds the allowlist. It is empty:
   the game still ticks at the ROM's rate.
 - **`MIOPAN_STEP=2`**, or `replay.py check --step 2`, asks for 60 Hz where the
-  allowlist permits. There is no setting in the menus yet.
+  allowlist permits.
 - **In a replay a missed field is ignored**, so a busy machine cannot change
   the result.
 - The wind's and the rope's clocks and the ghost texture animation count
@@ -269,7 +269,10 @@ Instead a frame is **drawn again** (`miopan/os/miopan_redraw.h`):
 
 `one_Story_Normal()` is split into logic, on whole frames, and
 `StoryNormalDraw()`, on every tick. `GID_STORY_NORMAL` is on the allowlist, so
-**`MIOPAN_STEP=2` now ticks normal play at 60 Hz**; without it nothing changes.
+**Settings > Graphics > "Run normal play at 60 Hz (experimental)"** (`[simulation]
+rate = 60hz`, or `MIOPAN_STEP=2` for one run) ticks it at 60 Hz. It can be
+switched while playing: a redraw that follows a frame nobody saved draws on from
+the state as it is, and goes back to it.
 
 What later stages can rely on, and have to keep true:
 

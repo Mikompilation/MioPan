@@ -4,6 +4,8 @@
 #include "io/miopan_input.h"
 #include "io/miopan_paths.h"
 #include "io/miopan_undub.h"
+#include "os/miopan_step.h"
+#include "replay/miopan_replay.h"
 #include "miopan_ui/miopan_ui.h"
 #include "rendering/miopan_renderer.h"
 #include "../ingame/photo/finder_mouse.h"
@@ -67,6 +69,7 @@ MioPan_Config miopan_config = {
         /* .interpolate_presents = */ 1,
         /* .interpolate_geometry = */ 1,
         /* .smoothing_mode    = */ MIOPAN_SMOOTHING_FIELD,
+        /* .simulation_ticks  = */ 1,
         /* HDR is off by default and deliberately so: it is the one setting
          * here that cannot be judged from the code, only from the panel in
          * front of the player, and a first run that silently re-grades the
@@ -475,6 +478,12 @@ const EnumName kHdrModes[] = {
 const EnumName kSmoothingModes[] = {
     {"field", MIOPAN_SMOOTHING_FIELD},
     {"display", MIOPAN_SMOOTHING_DISPLAY},
+    {nullptr, 0},
+};
+
+const EnumName kSimulationRates[] = {
+    {"original", 1},
+    {"60hz", 2},
     {nullptr, 0},
 };
 
@@ -1316,6 +1325,9 @@ bool EnvOverrideActive()
         "MIOPAN_WINDOW_MODE",  "MIOPAN_LIGHTING_MODE",
         "MIOPAN_VSYNC",        "MIOPAN_VOLUME",
         "MIOPAN_UI_SCALE",     "MIOPAN_SMOOTHING",
+        "MIOPAN_STEP",
+        /* Neither is a setting, but both choose the simulation rate. */
+        "MIOPAN_RECORD",       "MIOPAN_REPLAY",
     };
     for (const char *name : kNames)
     {
@@ -1906,6 +1918,7 @@ static void ConfigLoadOnce(void)
     ReadInt("smoothing", "extra_presents", &r->extra_presents);
     ReadInt("smoothing", "interpolate_camera", &r->interpolate_presents);
     ReadInt("smoothing", "interpolate_motion", &r->interpolate_geometry);
+    ReadEnum("simulation", "rate", kSimulationRates, &r->simulation_ticks);
     ReadEnum("hdr", "mode", kHdrModes, &r->hdr_mode);
     ReadFloat("hdr", "paper_white", &r->hdr_paper_white);
     ReadFloat("hdr", "peak", &r->hdr_peak);
@@ -2209,6 +2222,14 @@ int MioPan_ConfigSave(void)
         ";   objects stop stepping at 30 Hz.  Needs interpolate_camera.\n"
         ";   Costs one vertex-buffer upload per presented frame.\n"
         "interpolate_motion = %d\n"
+        "\n"
+        "[simulation]\n"
+        "; original | 60hz\n"
+        ";   60hz is experimental and unfinished: normal play ticks and\n"
+        ";   draws 60 times a second, but what moves in it still moves 30\n"
+        ";   times, so it does not look smoother yet.  Menus, messages,\n"
+        ";   cutscenes and the rest keep the original rate.\n"
+        "rate = %s\n"
         "\n[shadow]\n"
         "; How the projected shadow silhouette is sampled. soft averages a\n"
         ";   3x3 of it; none is the hard single tap the PS2's projected\n"
@@ -2367,6 +2388,7 @@ int MioPan_ConfigSave(void)
         r->extra_presents,
         r->interpolate_presents,
         r->interpolate_geometry,
+        EnumToName(kSimulationRates, r->simulation_ticks),
         EnumToName(kShadowFilters, r->shadow_filter),
         EnumToName(kHdrModes, r->hdr_mode),
         (double)r->hdr_paper_white,
@@ -2602,6 +2624,13 @@ void MioPan_ConfigApply(void)
 
     MioPan_RendererSetSmoothingMode(smoothing);
 
+    /* MIOPAN_STEP sets this for one run, and a recording or a replay has a rate
+     * of its own (miopan_replay.h). */
+    if (EnvValue("MIOPAN_STEP") == nullptr && MioPan_ReplayActive() == 0)
+    {
+        MioPan_StepSetDivisions(r->simulation_ticks);
+    }
+
     /* Before the device exists, like the HDR mode, so the swapchain is
      * created in the right present mode rather than switched into it. */
     MioPan_RendererSetVsync(vsync);
@@ -2639,6 +2668,7 @@ void MioPan_ConfigCapture(void)
     r->extra_presents = MioPan_RendererGetExtraPresents();
     r->interpolate_presents = MioPan_RendererGetPresentInterpolation();
     r->interpolate_geometry = MioPan_RendererGetGeometryInterpolation();
+    r->simulation_ticks = MioPan_StepGetDivisions() > 1 ? 2 : 1;
     r->hdr_mode = MioPan_RendererGetHdrMode();
     r->hdr_paper_white = MioPan_RendererGetHdrPaperWhite();
     r->hdr_peak = MioPan_RendererGetHdrPeak();
