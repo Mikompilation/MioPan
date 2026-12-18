@@ -1,6 +1,6 @@
 # Plan: a 60 Hz simulation step that scales to any rate
 
-Status: **stages 0 and 1 are built and pass; stages 2-7 are not started.** Written
+Status: **stages 0 to 2 are built and pass; stages 3-7 are not started.** Written
 2026-12-18 from reading the code. Paths are relative to `zero_rom/zero2np/src/`.
 
 This revisits "Option 1" in `SKILL.md` Part 5, which was rejected because it
@@ -201,6 +201,38 @@ PAL, where the same arithmetic gives 50.
 
 Button presses therefore keep today's timing at first. The shutter is the one
 worth a dedicated fast path later (stage 7).
+
+**Built 2026-12-18.** `system/pad/pad.c`, `miopan/io/miopan_input.cpp`. What
+code on either side of the line can count on:
+
+| | Tick completing a frame | Tick in between |
+|---|---|---|
+| `one`, `rpt`, a count of exactly 1, stick repeat | as the ROM | never set |
+| `now` and "count is not 0" | anything down since the last frame | down right now |
+| sticks, pressure, `an_dir`, `an_rot` | now | now |
+| mouse and gyro look | whatever has not been read yet | the same |
+
+- The ROM's counting code runs only on whole frames, on its own saved state,
+  so it is unchanged. Taps in two frames running read as one hold, as they
+  always have.
+- **Look is a distance and is spent once.** Code that asks every tick gets each
+  tick's share; code that asks once a frame gets the lot. So the cameras can
+  move from one to the other without touching the input layer.
+- The host's own counters went the same way: wheel notches, the mouse buttons
+  for the Camera Obscura and the menu mouse go by the frame; key ramps are
+  scaled by the step.
+- The quick-turn history and the 60-frame soft reset count frames.
+
+It also corrected stage 1: the wait is in the middle of `after_super()`, so
+its answer must not apply until the next tick. `MioPan_StepBeginTick()` does
+that. **Code after the wait is still in the old tick.**
+
+Checked: the 11 recordings at the original rate, all columns equal. With
+normal play let through at two ticks a frame: what the counting code is told
+equals the original rate's on every frame, no press showed on a tick in
+between, 1,156 generated taps that lived in one such tick all arrived once,
+and no mouse travel was lost or doubled. Not checked: real hardware, the gyro
+and the wheel at 60 Hz.
 
 ### 3. Draw path safe to run every tick
 

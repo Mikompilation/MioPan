@@ -74,6 +74,10 @@ std::vector<Entry> g_entries;
 std::vector<ScriptLine> g_script;
 unsigned int g_missing = 0;
 
+/* How much of the frame's mouse and gyro travel is due: the shares of the
+ * ticks that have gone by without anyone asking. */
+float g_look_due[2] = {0.0f, 0.0f};
+
 /* The loader's gate. */
 /* Never destroyed: the loader may still be waiting here at exit(). */
 std::mutex &g_gate_lock = *new std::mutex;
@@ -417,13 +421,14 @@ void MioPan_ReplayValue(int channel, void *value, int size)
             entry.used = true;
             std::memcpy(value, entry.bytes.data(), (size_t)size);
             /* A mouse or a gyro reports how far it went in the frame: each
-             * tick gets its share. */
-            if ((channel == MIOPAN_REPLAY_MOUSE_LOOK ||
-                 channel == MIOPAN_REPLAY_AIM_LOOK) && MioPan_StepDelta() != 1.0f)
+             * tick gets its share, and what earlier ones left. */
+            if (channel == MIOPAN_REPLAY_MOUSE_LOOK || channel == MIOPAN_REPLAY_AIM_LOOK)
             {
                 float *look = static_cast<float *>(value);
-                look[0] *= MioPan_StepDelta();
-                look[1] *= MioPan_StepDelta();
+                float &due = g_look_due[channel == MIOPAN_REPLAY_AIM_LOOK];
+                look[0] *= due;
+                look[1] *= due;
+                due = 0.0f;
             }
             return;
         }
@@ -441,6 +446,10 @@ void MioPan_ReplayValue(int channel, void *value, int size)
 void MioPan_ReplayBeginTick(void)
 {
     Start();
+    for (float &due : g_look_due)
+    {
+        due = (MioPan_StepStartsFrame() != 0 ? 0.0f : due) + MioPan_StepDelta();
+    }
     if (MioPan_StepStartsFrame() == 0)
     {
         /* Still in the same original frame: the same block again. */

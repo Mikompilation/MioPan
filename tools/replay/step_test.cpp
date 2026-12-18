@@ -28,7 +28,12 @@ static void Tick(int native, int fine, int pending, int late)
 {
     const int fields = MioPan_StepPlan(native, fine, pending);
     CHECK(fields >= 1 && fields <= native);
+    const float before = MioPan_StepDelta();
+    const int frame = MioPan_StepFrame();
     MioPan_StepAdvance(fields + late);
+    /* The rest of the old tick still gets the old answers. */
+    CHECK(MioPan_StepDelta() == before && MioPan_StepFrame() == frame);
+    MioPan_StepBeginTick();
 }
 
 /* Before any wait: the first tick is a whole frame. */

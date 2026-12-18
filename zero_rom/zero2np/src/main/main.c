@@ -34,6 +34,7 @@
 #include "../miopan/io/miopan_log.h"     // MioPan_LogInit
 #include "../miopan/miopan_ui/miopan_rml_gamefiles.h" // MioPan_RmlGameFilesTick
 #include "../miopan/rendering/miopan_renderer.h"
+#include "../miopan/os/miopan_step.h"          // MioPan_StepBeginTick / StepFrame
 #include "../miopan/replay/miopan_replay.h"   // MioPan_ReplayBeginTick / EndTick
 #include "../outgame/logo.h"        // InitLogo
 #include "../outgame/option.h"      // InitOptionSetup
@@ -128,6 +129,7 @@ SDL_AppResult SDL_AppIterate(void *appstate)
     /* The background pause skips ticks rather than holding inside one. */
     if (MioPan_RendererHoldInBackground() == 0)
     {
+        MioPan_StepBeginTick();
         MioPan_ReplayBeginTick();
         GPhaseSysMain();
         FileLoadReplayBarrier();
@@ -392,6 +394,12 @@ GPHASE_ENUM one_Boot_Init(GPHASE_ENUM dummy)
 // button states.  Disabled while soft_reset_disable > 0 or sreset_ng is set.
 static int CheckSoftReset(void)
 {
+    /* PORT: the combo is held for 60 original frames. */
+    if (MioPan_StepFrame() == 0)
+    {
+        return 0;
+    }
+
     if (sys_wrk.sreset_ng == 0)
     {
         if ((soft_reset_disable == 0) &&

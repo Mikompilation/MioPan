@@ -30,6 +30,11 @@ bool g_frame = true;
 bool g_starts = true;
 unsigned int g_frames = 0;
 
+/* The one after it. */
+int g_next_step = kOne;
+bool g_next_frame = true;
+unsigned int g_next_frames = 0;
+
 int Divisions()
 {
     if (g_divisions == 0)
@@ -130,28 +135,34 @@ int MioPan_StepPlan(int native, int fine, int pending)
 
 void MioPan_StepAdvance(int elapsed)
 {
-    g_starts = g_frame;
-
     if (g_whole)
     {
         /* However long it took.  Time past the frame is the game running
          * slow, which is what it has always done with it. */
-        g_step = kOne - g_progress;
+        g_next_step = kOne - g_progress;
     }
     else
     {
         const int fields = elapsed > g_planned ? elapsed : g_planned;
-        g_step = fields == FieldsLeft() ? kOne - g_progress : Share(fields);
-        g_step = g_step > kOne ? kOne : g_step;
+        g_next_step = fields == FieldsLeft() ? kOne - g_progress : Share(fields);
+        g_next_step = g_next_step > kOne ? kOne : g_next_step;
     }
 
-    g_progress += g_step;
-    g_frame = g_progress >= kOne;
-    if (g_frame)
+    g_progress += g_next_step;
+    g_next_frame = g_progress >= kOne;
+    if (g_next_frame)
     {
         g_progress -= kOne;
-        g_frames++;
+        g_next_frames++;
     }
+}
+
+void MioPan_StepBeginTick(void)
+{
+    g_starts = g_frame;
+    g_step = g_next_step;
+    g_frame = g_next_frame;
+    g_frames = g_next_frames;
 }
 
 void MioPan_StepCompleteFrame(void)
@@ -163,7 +174,8 @@ void MioPan_StepCompleteFrame(void)
     g_step += kOne - g_progress;
     g_progress = 0;
     g_frame = true;
-    g_frames++;
+    g_next_frames++;
+    g_frames = g_next_frames;
 }
 
 int MioPan_StepStartsFrame(void)

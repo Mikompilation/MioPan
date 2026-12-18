@@ -10,8 +10,10 @@
 
 #include "../../common/variable.h"
 #include "../../sdk/libpad.h"
+#include "../../miopan/os/miopan_step.h"   // PORT: MioPan_StepFrame
 
 #include <mathf.h>
+#include <string.h>
 
 u_short sce_pad[16] = {
     0x1000, 0x4000, 0x8000, 0x2000,
@@ -165,8 +167,89 @@ int PadSyncCallback(void)
     return 0;
 }
 
+/* --------------------------------------------------------------------------
+ *  PORT: more than one tick to an original frame (miopan/os/miopan_step.h)
+ *
+ *  Everything counted here -- how long a button has been down, when it repeats,
+ *  that it was not down a frame ago -- is counted in original frames, so the
+ *  ROM's code below runs in the ticks that complete one and finds its state as
+ *  it left it.  What was pressed in between is added to what it reads: a tap
+ *  shorter than the frame is seen, once.
+ *
+ *  The ticks in between get the sticks and what is held as they are now, and no
+ *  presses: `one` and `rpt` are 0 and no count reads 1.
+ * ------------------------------------------------------------------------ */
+static PAD_STRUCT pad_at_frame[2];  /* as the last whole frame left it       */
+static u_short    pad_pressed[2];   /* down at any tick since                */
+static u_char     pad_between[2];   /* a tick has been taken since           */
+
+static int PadReadBetweenFrames(PAD_STRUCT *psp, int p_id)
+{
+    u_char r_data[32];
+    int    i;
+
+    if (pad_between[p_id] == 0)
+    {
+        pad_at_frame[p_id] = *psp;
+        pad_pressed[p_id]  = 0;
+        pad_between[p_id]  = 1;
+    }
+
+    psp->one = 0;
+    psp->rpt = 0;
+
+    if (scePadRead(psp->port, psp->slot, r_data) == 0 || r_data[0] != 0 ||
+        psp->id != r_data[1])
+    {
+        /* The whole frame's read is the one that deals with it. */
+        return 0;
+    }
+
+    psp->now = 0xffff ^ ((u_short)((r_data[2] << 8) | r_data[3]));
+    pad_pressed[p_id] |= psp->now;
+
+    for (i = 0; i < 16; i++)
+    {
+        if ((sce_pad[i] & psp->now) == 0)
+        {
+            psp->cnt[i] = 0;
+        }
+        else if (psp->cnt[i] < 2)
+        {
+            psp->cnt[i] = 2;
+        }
+    }
+
+    if (psp->id == 0x79)
+    {
+        memcpy(psp->analog, &r_data[4], 4);
+        memcpy(psp->push, &r_data[8], 12);
+        SetAnlgInfo(psp, p_id);
+    }
+    return 0;
+}
+
+/* Back to the last whole frame, but for the rumble, which the game asks for
+ * whenever it likes.  Answers what has been down since. */
+static u_short PadResumeFrame(PAD_STRUCT *psp, int p_id)
+{
+    u_char direct[sizeof(psp->pad_direct)];
+
+    if (pad_between[p_id] == 0)
+    {
+        return 0;
+    }
+    pad_between[p_id] = 0;
+
+    memcpy(direct, psp->pad_direct, sizeof(direct));
+    *psp = pad_at_frame[p_id];
+    memcpy(psp->pad_direct, direct, sizeof(direct));
+    return pad_pressed[p_id];
+}
+
 int PadReadFunc(PAD_STRUCT *psp, int p_id)
 {
+    u_short pressed;                                                /* PORT */
     char r_data[32];
     int i;
     int j;
@@ -175,6 +258,12 @@ int PadReadFunc(PAD_STRUCT *psp, int p_id)
     {
         return 0;
     }
+
+    if (MioPan_StepFrame() == 0)                                    /* PORT */
+    {
+        return PadReadBetweenFrames(psp, p_id);
+    }
+    pressed = PadResumeFrame(psp, p_id);
 
     psp->old = psp->now;
 
@@ -199,6 +288,7 @@ int PadReadFunc(PAD_STRUCT *psp, int p_id)
     }
 
     psp->now = 0xffff ^ ((u_short)(((u_char)r_data[2] << 8) | (u_char)r_data[3]));
+    psp->now |= pressed;                                            /* PORT */
     psp->one = psp->now & (psp->now ^ psp->old);
     psp->rpt = psp->one;
     psp->id = r_data[1];
@@ -369,6 +459,7 @@ void PadClearCount(int p_id)
         return;
     }
 
+    pad_between[p_id] = 0;                                          /* PORT */
     pad[p_id].now = 0;
     pad[p_id].old = 0;
     pad[p_id].one = 0;
@@ -424,6 +515,16 @@ static void PadAnalogRptCtrl(int pad_label)
 
 void PadAnalogMain(void)
 {
+    if (MioPan_StepFrame() == 0)
+    {
+        /* PORT: the stick repeats by the original frame too. */
+        for (int i = 0; i < 4; i++)
+        {
+            analog_pad_ctrl.rpt_flg[i] = 0;
+        }
+        return;
+    }
+
     if ((pad[0].now & 0xf000) != 0)
     {
         PadAnalogInit();

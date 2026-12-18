@@ -19,6 +19,7 @@
 #include "../../ingame/event/prg/ev_main.h"
 #include "../../main/gphase.h"
 #include "../../system/mc/dat/save_data.h"
+#include "../../system/pad/pad.h"
 
 #include <SDL3/SDL.h>
 
@@ -188,6 +189,14 @@ void BuildRow(unsigned int tick)
     Put("phase", "%s", PhaseName());
     Put("rand", "%llx", MioPan_RandState());
     Put("pad", "%x", pad[0].now);
+    /* What code that counts presses and holds is told. */
+    Put("pad.one", "%x", pad[0].one);
+    Put("pad.rpt", "%x", pad[0].rpt);
+    Put("pad.stick", "%d%d%d%d", GetPadAnalogRpt(0), GetPadAnalogRpt(1),
+        GetPadAnalogRpt(2), GetPadAnalogRpt(3));
+    Put("pad.held", "%016llx",
+        (unsigned long long)HashBlock((const unsigned char *)pad[0].cnt, sizeof(pad[0].cnt)));
+    Put("pad.dir", "%d,%d,%d", pad[0].an_dir[0], pad[0].an_cnt[0], pad[0].rpt_time);
 
     PutUnit("mio", plyr_wrk.cmn_wrk);
     Put("mio.anime", "%d", plyr_wrk.anime_no);

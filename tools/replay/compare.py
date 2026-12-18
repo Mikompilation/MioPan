@@ -41,6 +41,8 @@ def main():
                         help="how far apart a named float may be")
     parser.add_argument("--ignore", action="append", default=[],
                         help="leave out columns starting with this; repeatable")
+    parser.add_argument("--only", action="append", default=[],
+                        help="compare just columns starting with this; repeatable")
     parser.add_argument("--limit", type=int, default=40,
                         help="how many columns to name")
     args = parser.parse_args()
@@ -48,8 +50,15 @@ def main():
     names, a = read(args.a)
     names_b, b = read(args.b)
     if names != names_b:
-        print("the logs have different columns: not from the same build")
-        return 1
+        # A later build may log more.  Compare what both have, and say so.
+        shared = [name for name in names if name in names_b]
+        only = [name for name in names + names_b if name not in shared]
+        print(f"not compared, in one log only: {', '.join(only)}")
+        from_a = [names.index(name) for name in shared]
+        from_b = [names_b.index(name) for name in shared]
+        a = [[row[i] for i in from_a] for row in a]
+        b = [[row[i] for i in from_b] for row in b]
+        names = shared
     if not a or not b:
         print("an empty log: nothing was compared")
         return 1
@@ -59,7 +68,8 @@ def main():
     worst = {}
     ticks = min(len(a), len(b))
     columns = [i for i, name in enumerate(names)
-               if not any(name.startswith(prefix) for prefix in args.ignore)]
+               if not any(name.startswith(prefix) for prefix in args.ignore) and
+               (not args.only or any(name.startswith(prefix) for prefix in args.only))]
     for row in range(ticks):
         if a[row] == b[row]:
             continue

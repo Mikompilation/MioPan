@@ -3,6 +3,7 @@
 #include "miopan_file.h"
 #include "miopan_menu_mouse.h"
 #include "miopan_paths.h"
+#include "../os/miopan_step.h"
 #include "../replay/miopan_replay.h"
 #include "../../ingame/photo/finder_mouse.h"
 
@@ -153,6 +154,7 @@ static float s_motion_x;
 static float s_motion_y;
 static float s_look_x;
 static float s_look_y;
+static bool  s_look_taken;
 
 // What the overlay last reported.
 static int s_ui_wants_mouse;
@@ -239,6 +241,7 @@ static float s_gyro_motion_yaw;
 static float s_gyro_motion_pitch;
 static float s_gyro_look_yaw;
 static float s_gyro_look_pitch;
+static bool  s_gyro_look_taken;
 
 static int GyroAiming(void)
 {
@@ -421,14 +424,29 @@ static void GyroSample(const float *w, Uint64 sample_ns)
     }
 }
 
+// Whether an update's look starts from nothing.  It is a distance, so every
+// count has to be spent once: what nobody has asked for by the next tick is
+// added to, until the original frame it belongs to is over.
+static bool LookStartsOver(bool *taken)
+{
+    const bool over = *taken || MioPan_StepStartsFrame() != 0;
+    *taken = false;
+    return over;
+}
+
 // Once per pad update, after AdvanceMouse() has rolled the request window:
 // hand over the turn gathered while the previous update was aiming.
 static void AdvanceGyro(void)
 {
+    if (LookStartsOver(&s_gyro_look_taken))
+    {
+        s_gyro_look_yaw = 0.0f;
+        s_gyro_look_pitch = 0.0f;
+    }
     if (s_look_request_prev != 0)
     {
-        s_gyro_look_yaw = s_gyro_motion_yaw;
-        s_gyro_look_pitch = s_gyro_motion_pitch;
+        s_gyro_look_yaw += s_gyro_motion_yaw;
+        s_gyro_look_pitch += s_gyro_motion_pitch;
     }
     else
     {
@@ -770,7 +788,7 @@ static void AdvanceStickRamps(void)
 
         if (b->ramp_frames > 1)
         {
-            step = 1.0f / (float)b->ramp_frames;
+            step = MioPan_StepDelta() / (float)b->ramp_frames;
         }
         else
         {
@@ -889,10 +907,15 @@ static void AdvanceMouse(void)
 {
     int d;
 
+    if (LookStartsOver(&s_look_taken))
+    {
+        s_look_x = 0.0f;
+        s_look_y = 0.0f;
+    }
     if (s_captured != 0)
     {
-        s_look_x = s_motion_x;
-        s_look_y = s_motion_y;
+        s_look_x += s_motion_x;
+        s_look_y += s_motion_y;
     }
     else
     {
@@ -902,13 +925,20 @@ static void AdvanceMouse(void)
     s_motion_x = 0.0f;
     s_motion_y = 0.0f;
 
+    // A click too short for any read in the frame is kept for the one that
+    // completes it, and what follows counts by the frame: requests, which may
+    // come from code that only runs then, and a notch's one update down.
+    s_button_held = s_button_down | s_button_latch;
+    if (MioPan_StepFrame() == 0)
+    {
+        return;
+    }
+    s_button_latch = 0;
+
     s_look_request_prev = s_look_request;
     s_look_request = 0;
     s_walk_request_prev = s_walk_request;
     s_walk_request = 0;
-
-    s_button_held = s_button_down | s_button_latch;
-    s_button_latch = 0;
 
     // Press for one update, release for the next, so two notches in a row are
     // two edges rather than one long hold.
@@ -960,9 +990,18 @@ void MioPan_InputUpdate(void)
      * from inside that loop, where a nested pump would take the drag's own
      * mouse messages. */
     SelectGamepad();
-    MioPan_MenuMousePoll(0);
+
+    // The two polls turn clicks into presses that last one read, and the game
+    // reads presses by the original frame.
+    if (MioPan_StepFrame() != 0)
+    {
+        MioPan_MenuMousePoll(0);
+    }
     AdvanceMouse();
-    FinderMousePoll();
+    if (MioPan_StepFrame() != 0)
+    {
+        FinderMousePoll();
+    }
     AdvanceGyro();
     AdvanceStickRamps();
 }
@@ -1823,6 +1862,8 @@ static int HostMouseLook(float *yaw, float *pitch)
     float x = 0.0f;
     float y = 0.0f;
 
+    s_look_taken = true;
+
     if (s_captured != 0 && s_suppressed == 0)
     {
         const float scale = s_mouse_sensitivity *
@@ -1943,6 +1984,8 @@ int MioPan_InputGyroLook(float *yaw, float *pitch)
 {
     float x = 0.0f;
     float y = 0.0f;
+
+    s_gyro_look_taken = true;
 
     if (s_gyro_active != 0 && s_suppressed == 0)
     {

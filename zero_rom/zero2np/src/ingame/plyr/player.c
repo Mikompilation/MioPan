@@ -96,6 +96,7 @@
 #include "../../ingame/photo/finder_mouse.h"     /* PORT: FinderMouseFilmCtrl */
 #include "../../ingame/photo/m_plyr_camera.h"    /* m_plyr_camera             */
 #include "../../miopan/io/miopan_input.h"        /* PORT: movement schemes    */
+#include "../../miopan/os/miopan_step.h"         /* PORT: MioPan_StepFrame    */
 #include "../../ingame/photo/finder.h"           /* ReqFinderFadeIn / Out     */
 #include "../../ingame/ingame.h"                 /* SendIngameGameOverPre     */
 #include "../../ingame/ingame_effect.h"          /* IgEffectEffectEndParticleReq */
@@ -5276,6 +5277,11 @@ void PadInfoTmpSave(u_char *dir_save, u_char dir_now,                   /* 2484 
                     float *rot_save, float rot_now)
 {
     u_int i;
+
+    if (MioPan_StepFrame() == 0)
+    {
+        return;     /* PORT: a history of original frames, not of ticks */
+    }
 
     for (i = 4; i != 0; i--)                                            /* 2486 */
     {

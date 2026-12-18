@@ -61,11 +61,15 @@ int  MioPan_StepGetDivisions(void);
 int  MioPan_StepPlan(int native, int fine, int pending);
 
 /* The wait is over and took `elapsed` fields: settle what the next tick
- * covers. */
+ * covers.  The running one is not over -- the wait is in the middle of
+ * after_super() -- so its answers stand until MioPan_StepBeginTick(). */
 void MioPan_StepAdvance(int elapsed);
 
-/* Make the running tick complete its frame after all: something queued a phase
- * change after the wait. */
+/* Top of a tick: what was settled applies from here. */
+void MioPan_StepBeginTick(void);
+
+/* Make the tick that has just begun complete its frame after all: something
+ * queued a phase change after the wait. */
 void MioPan_StepCompleteFrame(void);
 
 /* Nonzero in the first tick of an original frame. */
