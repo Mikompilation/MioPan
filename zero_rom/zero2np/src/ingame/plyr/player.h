@@ -221,6 +221,7 @@ void PlyrCamTurnChk(void);
 /* ---- flashlight ---- */
 /* move_sw non-zero lets the right stick re-aim the beam this frame. */
 void PlyrFlashlight(int move_sw);
+void PlyrForecastMove(void);        /* PORT: see miopan/os/miopan_forecast.h */
 void PlyrSpotMoveCtrl(void);
 
 /* ---- controller vibration.  Two channels, each with its own countdown, so

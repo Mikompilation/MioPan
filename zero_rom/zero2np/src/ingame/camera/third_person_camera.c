@@ -29,6 +29,8 @@
 #include "../../system/pad/pad.h"               /* pad                         */
 #include "../plyr/unit_ctl.h"                   /* RotLimitChk                 */
 #include "first_person_camera.h"                /* FirstPersonEnabled          */
+#include "../../miopan/os/miopan_forecast.h"   /* PORT: MioPan_Forecasting */
+#include "../../miopan/os/miopan_redraw.h"   /* PORT */
 
 #define TP_PI               3.1415925f
 #define TP_RAD(deg)         ((deg) * TP_PI / 180.0f)
@@ -107,6 +109,11 @@ static float       tp_last_rot;
 static GRA3DCAMERA tp_game_camera;
 static int         tp_game_camera_held;
 
+/* In a forecast (miopan_forecast.h), what is left of the frame's turn.  The
+ * view is drawn without it; what follows the view goes by where it will be. */
+static float       tp_ahead_yaw;
+static float       tp_ahead_pitch;
+
 int ThirdPersonEnabled(void)
 {
     return miopan_config.game.third_person != 0 && FirstPersonEnabled() == 0;
@@ -119,12 +126,15 @@ int ThirdPersonViewActive(void)
 
 float ThirdPersonGetYaw(void)
 {
-    return tp_yaw;
+    float yaw = tp_yaw + tp_ahead_yaw;
+
+    RotLimitChk(&yaw);
+    return MioPan_Forecasting() != 0 ? yaw : tp_yaw;
 }
 
 float ThirdPersonGetPitch(void)
 {
-    return tp_pitch;
+    return tp_pitch + tp_ahead_pitch;
 }
 
 int ThirdPersonHidesPlayer(void)
@@ -192,6 +202,7 @@ static void TpStickLook(float *yaw, float *pitch)
     {
         scale *= 1.2f;
     }
+    scale *= MioPan_ForecastShare();
 
     /* Stick up is a negative y, and looks up -- unless the game's own
      * "viewfinder vertical" says otherwise. */
@@ -239,8 +250,8 @@ void ThirdPersonLookCtrl(void)
     {
         const float turn = TpTurn(tp_yaw, facing);
 
-        yaw   = turn * TP_RECENTRE_EASE;
-        pitch = (TP_PITCH_REST - tp_pitch) * TP_RECENTRE_EASE;
+        yaw   = turn * TP_RECENTRE_EASE * MioPan_ForecastShare();
+        pitch = (TP_PITCH_REST - tp_pitch) * TP_RECENTRE_EASE * MioPan_ForecastShare();
         if (fabsf(turn) < TP_RAD(0.5f))
         {
             tp_recentre = 0;
@@ -253,13 +264,22 @@ void ThirdPersonLookCtrl(void)
 
         if (fabsf(turn) < TP_FOLLOW_TURN)
         {
-            yaw = turn * TP_FOLLOW_EASE;
+            yaw = turn * TP_FOLLOW_EASE * MioPan_ForecastShare();
         }
     }
 
     tp_yaw += yaw;
     RotLimitChk(&tp_yaw);
     tp_pitch = TpClamp(tp_pitch + pitch, TP_PITCH_MIN, TP_PITCH_MAX);
+
+    if (MioPan_Forecasting() != 0)
+    {
+        const float left = 1.0f / MioPan_ForecastShare() - 1.0f;
+
+        tp_ahead_yaw   = yaw * left;
+        tp_ahead_pitch = TpClamp(tp_pitch + pitch * left, TP_PITCH_MIN, TP_PITCH_MAX) -
+                         tp_pitch;
+    }
 }
 
 /* --------------------------------------------------------------------------
@@ -289,7 +309,8 @@ static void TpBegin(const MOVE_BOX *mb)
 static void TpFollowPivot(const MOVE_BOX *mb)
 {
     const float to[3] = { mb->pos[0], mb->pos[1] - TP_PIVOT_HEIGHT, mb->pos[2] };
-    const float ease  = TpDistance(tp_pivot, to) > TP_PIVOT_SNAP ? 1.0f : TP_PIVOT_EASE;
+    const float ease  = TpDistance(tp_pivot, to) > TP_PIVOT_SNAP
+                                 ? 1.0f : TP_PIVOT_EASE * MioPan_ForecastShare();
     int         i;
 
     for (i = 0; i < 3; i++)
@@ -314,7 +335,7 @@ static void TpShoulderPoint(float *out)
     }
     else
     {
-        tp_shoulder += (room - tp_shoulder) * TP_SHOULDER_EASE;
+        tp_shoulder += (room - tp_shoulder) * TP_SHOULDER_EASE * MioPan_ForecastShare();
     }
 
     for (i = 0; i < 3; i++)
@@ -341,7 +362,7 @@ static void TpBoom(const float *from, const float *back)
     }
     else
     {
-        tp_boom += (room - tp_boom) * TP_BOOM_EASE;
+        tp_boom += (room - tp_boom) * TP_BOOM_EASE * MioPan_ForecastShare();
     }
 }
 
@@ -425,3 +446,22 @@ void ThirdPersonCameraYield(void)
     tp_view             = 0;
     tp_game_camera_held = 0;
 }
+
+/* PORT: what drawing changes here, saved to draw a frame again. */
+MIOPAN_REDRAWN(tp_view);
+MIOPAN_REDRAWN(tp_yaw);
+MIOPAN_REDRAWN(tp_pitch);
+MIOPAN_REDRAWN(tp_pivot);
+MIOPAN_REDRAWN(tp_boom);
+MIOPAN_REDRAWN(tp_boom_hold);
+MIOPAN_REDRAWN(tp_shoulder);
+MIOPAN_REDRAWN(tp_look_idle);
+MIOPAN_REDRAWN(tp_recentre);
+MIOPAN_REDRAWN(tp_hide);
+MIOPAN_REDRAWN(tp_seen);
+MIOPAN_REDRAWN(tp_last_pos);
+MIOPAN_REDRAWN(tp_last_rot);
+MIOPAN_REDRAWN(tp_game_camera);
+MIOPAN_REDRAWN(tp_game_camera_held);
+MIOPAN_REDRAWN(tp_ahead_yaw);
+MIOPAN_REDRAWN(tp_ahead_pitch);

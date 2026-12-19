@@ -18,6 +18,7 @@
 #include "../../ingame/ingame_effect.h"      /* IgEffectPlayerDustReq -- was
                                               * stubbed here, belongs to
                                               * ingame_effect.o              */
+#include "../../miopan/os/miopan_forecast.h" /* PORT: MioPan_Forecasting     */
 
 static int motAniIsSeNoDustEffect(int se_no)
 {
@@ -97,6 +98,11 @@ void motAniTimerCodeExec(ANI_CTRL *ani_ctrl)
     u_int i;
     ANI_CODE code;
     int args[3];
+
+    if (MioPan_Forecasting() != 0)
+    {
+        return;     /* PORT: footsteps and dust are for the frame itself */
+    }
 
     for (i = 0; i < 10; i++)
     {

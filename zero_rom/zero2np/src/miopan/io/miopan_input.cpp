@@ -3,6 +3,7 @@
 #include "miopan_file.h"
 #include "miopan_menu_mouse.h"
 #include "miopan_paths.h"
+#include "../os/miopan_forecast.h"
 #include "../os/miopan_step.h"
 #include "../replay/miopan_replay.h"
 #include "../../ingame/photo/finder_mouse.h"
@@ -425,7 +426,7 @@ static void GyroSample(const float *w, Uint64 sample_ns)
 }
 
 // Whether an update's look starts from nothing.  It is a distance, so every
-// count has to be spent once: what nobody has asked for by the next tick is
+// count has to be spent once, and a forecast only looks at it: what nobody has asked for by the next tick is
 // added to, until the original frame it belongs to is over.
 static bool LookStartsOver(bool *taken)
 {
@@ -1862,7 +1863,7 @@ static int HostMouseLook(float *yaw, float *pitch)
     float x = 0.0f;
     float y = 0.0f;
 
-    s_look_taken = true;
+    s_look_taken = s_look_taken || MioPan_Forecasting() == 0;
 
     if (s_captured != 0 && s_suppressed == 0)
     {
@@ -1900,7 +1901,10 @@ int MioPan_InputMouseLook(float *yaw, float *pitch)
     float look[2];
 
     HostMouseLook(&look[0], &look[1]);
-    MioPan_ReplayValue(MIOPAN_REPLAY_MOUSE_LOOK, look, sizeof(look));
+    if (MioPan_Forecasting() == 0)
+    {
+        MioPan_ReplayValue(MIOPAN_REPLAY_MOUSE_LOOK, look, sizeof(look));
+    }
 
     if (yaw != 0)
     {
@@ -1985,7 +1989,7 @@ int MioPan_InputGyroLook(float *yaw, float *pitch)
     float x = 0.0f;
     float y = 0.0f;
 
-    s_gyro_look_taken = true;
+    s_gyro_look_taken = s_gyro_look_taken || MioPan_Forecasting() == 0;
 
     if (s_gyro_active != 0 && s_suppressed == 0)
     {
@@ -2025,7 +2029,10 @@ int MioPan_InputAimLook(float *yaw, float *pitch)
     MioPan_InputGyroLook(&gyro_yaw, &gyro_pitch);
     look[0] = mouse_yaw + gyro_yaw;
     look[1] = mouse_pitch + gyro_pitch;
-    MioPan_ReplayValue(MIOPAN_REPLAY_AIM_LOOK, look, sizeof(look));
+    if (MioPan_Forecasting() == 0)
+    {
+        MioPan_ReplayValue(MIOPAN_REPLAY_AIM_LOOK, look, sizeof(look));
+    }
 
     if (yaw != 0)
     {

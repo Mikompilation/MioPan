@@ -39,6 +39,10 @@ int          MioPan_StepFrame(void);
  * between the two frame buffers. */
 unsigned int MioPan_StepFrameCount(void);
 
+/* How much of the original frame has passed at the end of this tick: 1 in the
+ * tick that completes it. */
+float        MioPan_StepProgress(void);
+
 /* A per-frame `x += (to - x) * ease`, and a per-frame `x *= keep`, for this
  * tick's share.  Both give back the argument itself at the original rate. */
 float        MioPan_StepEase(float ease);

@@ -46,6 +46,9 @@ void ReqPlayerAnime(u_char flame);
 void plyr_mdlMotionWork(void);
 void plyr_mdlGetMATRIX(float (*mtx)[4], int bone_no);
 void CalcGirlCoord(int pause_flg);
+/* PORT: see miopan/os/miopan_forecast.h. */
+int  PlyrForecastPose(void);
+void PlyrForecastPoseBlend(float share);
 
 void playerUseDoorLight(int b);
 void playerSetLight(const float *vPosition,

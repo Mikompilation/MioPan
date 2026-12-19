@@ -24,6 +24,7 @@
 
 #include <libvu0.h>
 #include <stdio.h>
+#include "../../miopan/os/miopan_redraw.h"   /* PORT */
 
 struct MapRecBufCtrl                    /* 0x28 */
 {
@@ -1126,3 +1127,12 @@ int DrawSeRectOne(int i, float *pos)                                    /* 1413 
     }
     return MrecDrawRectOne(i, pos, 4, 0x40, 0x80, 0x80, 0x40);
 }
+
+/* PORT: what drawing changes here, saved to draw a frame again. */
+MIOPAN_REDRAWN(map_buf_ctrl);
+MIOPAN_REDRAWN(map_rec_info);
+MIOPAN_REDRAWN(map_door_rec_info);
+MIOPAN_REDRAWN(cam_info);
+MIOPAN_REDRAWN(cam_change_flg);
+MIOPAN_REDRAWN(cam_hit_flg);
+MIOPAN_REDRAWN(se_info);

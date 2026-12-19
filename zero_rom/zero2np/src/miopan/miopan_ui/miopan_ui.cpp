@@ -3091,10 +3091,11 @@ void DrawGraphicsSettingsMenu()
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     {
         ImGui::SetTooltip(
-            "Unfinished.  Normal play ticks and draws 60 times a second,\n"
-            "but Mio, the ghosts and the cameras still move 30 times, so it\n"
-            "does not look smoother yet.  With Frame smoothing on it may\n"
-            "look less smooth.  Menus, messages and cutscenes are unchanged.");
+            "Unfinished.  In normal play Mio, the camera and aiming move 60\n"
+            "times a second and answer sooner.  Ghosts, Mayu, hair, clothes\n"
+            "and effects still move 30 times; with Frame smoothing on those\n"
+            "may look less smooth than before, so compare with it off.\n"
+            "Doors, menus, messages and cutscenes are unchanged.");
     }
     ImGui::Separator();
 

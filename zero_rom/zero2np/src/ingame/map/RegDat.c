@@ -27,6 +27,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include "../../miopan/os/miopan_redraw.h"   /* PORT */
 
 static fixed_array<RD_REG_HEAD, REG_DAT_BUFF_NUM> RegDatBuff;         /* bss 421990 */
 
@@ -1010,3 +1011,7 @@ MB_OUT_SECTION *RegDatGetNextStPtr(int buff_id)                         /* 1030 
 
     return nullptr;                                         /* 1048 */
 }                                                                       /* 1049 */
+
+/* PORT: what drawing changes here, saved to draw a frame again. */
+MIOPAN_REDRAWN(RegDatHitNum);
+MIOPAN_REDRAWN(RegDatHitList);

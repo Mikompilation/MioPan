@@ -33,6 +33,8 @@
 #include "../../system/os/system.h"             /* GetPALMode                  */
 #include "../../system/pad/pad.h"               /* pad                         */
 #include "../plyr/unit_ctl.h"                   /* RotLimitChk                 */
+#include "../../miopan/os/miopan_forecast.h"   /* PORT: MioPan_Forecasting */
+#include "../../miopan/os/miopan_redraw.h"   /* PORT */
 
 /* The ROM's PI, as finder_camera.c spells it. */
 #define FP_PI               3.1415925f
@@ -166,6 +168,9 @@ void FirstPersonLookCtrl(void)
                 yaw   *= 1.2f;
                 pitch *= 1.2f;
             }
+
+            yaw   *= MioPan_ForecastShare();
+            pitch *= MioPan_ForecastShare();
         }
     }
 
@@ -215,7 +220,7 @@ static void FirstPersonDoorCtrl(const MOVE_BOX *mb)
     if (door != 0)
     {
         MioPan_InputRequestWalkLook();
-        fp_pitch *= FP_DOOR_EASE;
+        fp_pitch *= MioPan_ForecastKeep(FP_DOOR_EASE);
     }
 
     if (door != 0 && fp_door == 0)
@@ -231,10 +236,10 @@ static void FirstPersonDoorCtrl(const MOVE_BOX *mb)
 
     for (i = 0; i < 3; i++)
     {
-        fp_lag_pos[i] = door != 0 ? fp_lag_pos[i] * FP_DOOR_EASE : 0.0f;
+        fp_lag_pos[i] = door != 0 ? fp_lag_pos[i] * MioPan_ForecastKeep(FP_DOOR_EASE) : 0.0f;
         fp_last_pos[i] = mb->pos[i];
     }
-    fp_lag_yaw  = door != 0 ? fp_lag_yaw * FP_DOOR_EASE : 0.0f;
+    fp_lag_yaw  = door != 0 ? fp_lag_yaw * MioPan_ForecastKeep(FP_DOOR_EASE) : 0.0f;
     fp_last_yaw = mb->rot[1];
 }
 
@@ -307,3 +312,14 @@ void FirstPersonCameraYield(void)
     fp_pitch            = 0.0f;
     fp_game_camera_held = 0;
 }
+
+/* PORT: what drawing changes here, saved to draw a frame again. */
+MIOPAN_REDRAWN(fp_view);
+MIOPAN_REDRAWN(fp_pitch);
+MIOPAN_REDRAWN(fp_game_camera);
+MIOPAN_REDRAWN(fp_game_camera_held);
+MIOPAN_REDRAWN(fp_door);
+MIOPAN_REDRAWN(fp_lag_pos);
+MIOPAN_REDRAWN(fp_lag_yaw);
+MIOPAN_REDRAWN(fp_last_pos);
+MIOPAN_REDRAWN(fp_last_yaw);

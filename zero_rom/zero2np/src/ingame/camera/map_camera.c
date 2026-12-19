@@ -57,6 +57,7 @@
 #include <string.h>
 #include "../../graphics/graph3d/g3dxVu0.h" /* g3dxVu0CopyVector */
 #include "../../miopan/os/miopan_redraw.h"   /* PORT */
+#include "../../miopan/os/miopan_forecast.h"   /* PORT: MioPan_Forecasting */
 
 /* Effect id the overlap (cross-fade) handler is registered under.  The ROM
  * has an enum for this in effect.h; only this one member is needed here. */
@@ -167,6 +168,8 @@ static int PlayerWalksUnderEventCamera(void)
     const int need = 6;
     static int free_frames;
     static int passed_over;                 /* the request, by its number */
+    MIOPAN_REDRAWN(free_frames);
+    MIOPAN_REDRAWN(passed_over);
 
     const int request = EventCameraGetRequestNo();
 
@@ -257,6 +260,11 @@ void CameraMain(void)                                                   /* 136 *
                                        plyr_wrk.cmn_wrk.mode != PLMODE_DOOR));
             }
         }
+    }
+
+    if (MioPan_Forecasting() != 0)                                      /* PORT */
+    {
+        return;
     }
 
     if (QuakeCameraCtrl.RequestFlg != 0)                                /* 168 */
@@ -369,7 +377,10 @@ static void MapCamNormalCameraCtrl(int RectCamFlg)                      /* 243 *
             else
             {
                 /* The camera cut is what re-seeds the floating ghosts. */
-                fene_entry.CamChangeFlg(1);               /* 287 */
+                if (MioPan_Forecasting() == 0)                          /* PORT */
+                {
+                    fene_entry.CamChangeFlg(1);                         /* 287 */
+                }
 
                 GetCamDataType = MrecCheckHitRect(pPlayerCmnWrk->floor, /* 290 */
                                                   pPlayerCmnWrk->mbox.pos, 9)
@@ -1530,3 +1541,4 @@ static int QuakeCameraMain(void)                                        /* 1487 
 
 /* PORT: what drawing changes here, saved to draw a frame again. */
 MIOPAN_REDRAWN(app_camera);
+MIOPAN_REDRAWN(map_camera_ctrl);

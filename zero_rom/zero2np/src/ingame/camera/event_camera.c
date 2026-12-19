@@ -46,6 +46,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include "../../miopan/os/miopan_redraw.h"   /* PORT */
 
 /* --------------------------------------------------------------------------
  *  Local constants.
@@ -1338,3 +1339,6 @@ void EventCameraTest(void)
         EventCameraCut();                                            /* 1464 */
     }
 }
+
+/* PORT: what drawing changes here, saved to draw a frame again. */
+MIOPAN_REDRAWN(vci_cam_ctrl);

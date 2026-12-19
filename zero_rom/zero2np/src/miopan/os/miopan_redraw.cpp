@@ -85,11 +85,12 @@ int Add(void *data, void *const *pointer, unsigned int size)
     block.data = data;
     block.pointer = pointer;
     block.size = size;
-    if (g_saving)
+    if (g_saving || g_redrawing)
     {
-        /* Named by a function that is drawing for the first time: what it is
+        /* Named by a function that is running for the first time: what it is
          * about to change is still as the frame found it. */
         block.Save();
+        block.after = block.saved;
     }
     Blocks().push_back(std::move(block));
     return 1;

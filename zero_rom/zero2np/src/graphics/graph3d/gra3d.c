@@ -3894,3 +3894,4 @@ void MioPan_ProbeDumpCharLights(const char *where, const float *vRef)
 
 /* PORT: what drawing changes here, saved to draw a frame again. */
 MIOPAN_REDRAWN(s_Fog);
+MIOPAN_REDRAWN(s_Camera);

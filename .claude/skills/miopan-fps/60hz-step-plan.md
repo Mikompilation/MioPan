@@ -1,6 +1,6 @@
 # Plan: a 60 Hz simulation step that scales to any rate
 
-Status: **stages 0 to 3 are built and pass; stages 4-7 are not started.** Written
+Status: **stages 0 to 4 are built and pass; stages 5-7 are not started.** Written
 2026-12-18 from reading the code. Paths are relative to `zero_rom/zero2np/src/`.
 
 This revisits "Option 1" in `SKILL.md` Part 5, which was rejected because it
@@ -310,20 +310,72 @@ that use them, so the blur trail was reasoned about and not measured. The item
 pick-up, thunder, door-seal and screen-saver effects barely appear in these
 recordings. PAL has not been run.
 
-### 4. Mio, cameras and aiming
+### 4. Mio, cameras and aiming -- built
 
-- Pose, root motion, turning, `PlyrPosSet()` and wall collision per tick.
-- `cam_cng_tm`, mode changes and stamina stay discrete. The rapid turn mixes
-  both: rotation per tick, its countdown (`mloop`) in OFs.
-- Finder, first-person and third-person cameras, using `StepEase()` for the
-  `TP_*_EASE` constants. `event_camera.c:412` needs a fractional frame.
-- Stick aim scales by step; mouse and gyro do not.
-- `bpos` ("position last tick") needs a ruling per reader. `sister.c` uses it
-  for mutual collision, which stays per tick; the candle sway in
-  `ingame_effect.c` uses it as a speed, which must be divided by step.
+**Not built as planned.** The plan was to move her half a step on each tick,
+scaling every continuous statement. Instead the tick in between *forecasts*:
+`MioPan_ForecastRun()` (`miopan/os/miopan_forecast.{h,cpp}`) runs the ROM's own
+code one whole frame ahead, on this tick's stick and mouse, draws her and the
+camera the share of the way there that has passed, and then puts everything
+back with stage 3's saved state. The tick that completes the frame runs the
+ROM's code unchanged from the frame before. So:
 
-**Done when** walking, running and turning cover the same ground at each rate,
-and walls and door triggers behave the same on a scripted route.
+- The game's state at 60 Hz is **bit for bit** the state at 30, walls, triggers
+  and animation events included. No tolerance is needed, and nothing had to be
+  split into continuous and discrete halves.
+- It is not frame interpolation: nothing is shown late, and the next picture
+  after a stick or mouse moves already shows it. If the input changes inside a
+  frame, the frame ends elsewhere than forecast, by half a frame's difference.
+- It takes any share (`MioPan_StepProgress()`), so more ticks to a frame need
+  no new code.
+
+How the pieces are placed:
+
+- **Pose.** `PlyrForecastPose()` runs `CalcGirlCoord()` a frame ahead, and
+  `PlyrForecastPoseBlend()` turns each bone part of the way from the pose that
+  was last drawn. She is drawn a frame behind her `mbox.pos`, as in the ROM.
+- **The step.** `PlyrForecastMove()`: only the modes she is steered in. In the
+  others (damage, doors) the pose moves every tick, but not the camera's own idea
+  of where she will be.
+- **The game's cameras** run a frame ahead and are blended. One that would cut
+  (over 300 units, 30 degrees or 15% of zoom) stays where it is until it does.
+- **Finder, first and third person** are placed, not blended: their per-frame
+  rates are multiplied by `MioPan_ForecastShare()`, which is 1 outside a
+  forecast. Mouse and gyro travel is looked at, not spent, so the completing
+  tick still gets all of it. What chases the view (the torch) aims for where it
+  will be at the end of the frame (`tp_ahead_*`).
+- **Side effects** ask `MioPan_Forecasting()` and stay out: footsteps, dust,
+  morph vertices, room and area changes, overlaps, the quake.
+- `bpos` is set so that `pos - bpos` is still a whole frame's movement, which is
+  what the candle sway reads.
+
+New state such code changes must be named with `MIOPAN_REDRAWN()`. The draw check
+found all of it: a hole shows as a variable changed by drawing.
+
+**Checks**, all 11 recordings:
+
+| | |
+|---|---|
+| State at 30 Hz against the recordings | every column equal |
+| State at 60 Hz against the recordings | every column equal |
+| 60 Hz and random rate switches against 30 Hz, in the game's, first-person and third-person views (3 recordings each) | equal, but for the "ghost hidden" bit of one ghost, which differs between two 30 Hz runs as well (a GPU answer, not recorded for those views) |
+| Where the drawn tick sits between its neighbours: body, head, camera, aim, torch | median 0.500 (0.5 is even), 5th-95th percentile mostly within 0.498-0.502 |
+| The same for the hand, and for the eye while she slides along walls | median 0.50, percentiles 0.44-0.53 |
+| Pacing in normal play, chapter 6, RelWithDebInfo | no tick late; ~5 ms of work in 16.7 |
+
+The draw check's ODD list is now long by nature, since she and the camera move,
+and a kind can count as FLICKER a few times in a run without anything blinking:
+the torch leaves one object before it reaches the next, so there is one shadow
+fewer for a tick. Logging which objects cast one found 1 tick in about 4,500
+without a shadow both its neighbours had. A kind that flickers often is a fault.
+
+**Not checked:** playing it by hand, PAL, a real controller or gyro, battles and
+damage, riding a camera that follows Mayu.
+
+**Still at 30 and why it shows:** ghosts, Mayu, hair, clothes and effects (stages 5
+and 6). Door openings and message boxes are other phases and run whole frames.
+With frame smoothing on as well, those 30 Hz things move in one tick and stand in
+the next.
 
 ### 5. Ghosts, sister, cloth
 
@@ -331,6 +383,9 @@ and walls and door triggers behave the same on a scripted route.
   interpreters (`EneAlgCtrl()`, `EneBlinkCtrl()`), damage, recovery and timers
   discrete. Some opcodes move the ghost themselves (`enemy_act.c:933`, `:1136`,
   `:2463`, `:3154`, `:3358`) and need converting one by one.
+- **Try stage 4's way first**: forecast a frame ahead, blend the bones, put it
+  back. A ghost's script cannot be run ahead (it starts sounds, attacks and
+  loads), but its pose for the next frame can, and its place is known.
 - **Do not reuse `ew->reso` as the step.** The script resets it to 1 and uses
   it for slow motion. Multiply by `StepDelta()` beside it.
 - Ropes and cloth stay on their original step, since stiffness depends on step
@@ -371,7 +426,7 @@ doors and photo are done. Cutscenes and menus gain least and can follow.
 |---|---|
 | Discrete code that also draws: flicker | Draw-list check, stage 3. Few direct draw calls were found in player, enemy, camera, event and map code (about 18). |
 | Half-converted objects judder: they move on one tick and stand on the next | Expected until stage 6. Keep 60 behind a debug switch until then. |
-| Wall sliding changes with smaller steps. `MapHitCheck()` resolves by pushing out, up to 4 passes, then rewinds. | Compare routes in stage 4. If it differs in play, collide on whole OFs only. |
+| Wall sliding changes with smaller steps. `MapHitCheck()` resolves by pushing out, up to 4 passes, then rewinds. | Settled in stage 4: steps are whole, so it does not. |
 | Photo damage depends on exact timing | Keep judgement discrete until stage 7. |
 | CPU cost: game work runs twice as often | Release measured ~3.4 ms a tick in one room, so 60 is easy and 240 is marginal. Debug had rooms above 15 ms, which will fall back to 30. |
 | Drift from the ROM reconstruction | Mark each change `PORT:`. A step of 1 stays bit-identical, so ROM comparisons still hold. |

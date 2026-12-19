@@ -16,7 +16,7 @@ import sys
 
 # Written afresh by everything drawn, or the host's own: not the game's state.
 SCRATCH = [
-    r"^\(anonymous namespace\)::", r"^guard variable", r"^SDL_",  # the port's own
+    r"^\(anonymous namespace\)::", r"^guard variable", r"^SDL_", r"^s_forecast_",  # the port's own
     r"^s_(field|vblank)_", r"^g_(sceScratchpad|gs_frame_metrics)",
     # packets being built, and the registers they are built for
     r"^draw_env_", r"^s_(fallbackPacketBuffer|DefaultPacketBuffer|pPacketCurrent)",
@@ -35,7 +35,9 @@ SCRATCH = [
 
 # The two 2D packet buffers (g2d_draw.c, idx_now).  What follows them are the
 # effect work areas, which hold pictures kept for later and must not change.
-SCRATCH_RAM = (0x01E79B00, 0x01E89B00)
+# Before them, what a 3D packet points at: matrices written for each draw
+# (PRE_PACKET3D_ADDR, system.h).
+SCRATCH_RAM = ((0x01E79B00, 0x01E89B00), (0x01A91B00, 0x01AA1500))
 
 
 def symbols(exe):
@@ -94,7 +96,7 @@ def main():
                     entry[1] += 1
                     entry[2].add(int(cells[1], 16) - start)
                 elif cells[0] == "ram":
-                    if not SCRATCH_RAM[0] <= int(cells[1], 16) < SCRATCH_RAM[1]:
+                    if not any(low <= int(cells[1], 16) < high for low, high in SCRATCH_RAM):
                         ram[int(cells[1], 16)] += int(cells[2])
                 elif cells[0] == "draw":
                     draws[cells[1]] += int(cells[2])

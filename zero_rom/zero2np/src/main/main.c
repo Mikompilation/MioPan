@@ -34,6 +34,7 @@
 #include "../miopan/io/miopan_log.h"     // MioPan_LogInit
 #include "../miopan/miopan_ui/miopan_rml_gamefiles.h" // MioPan_RmlGameFilesTick
 #include "../miopan/rendering/miopan_renderer.h"
+#include "../miopan/os/miopan_forecast.h"      // MioPan_ForecastSettle
 #include "../miopan/os/miopan_step.h"          // MioPan_StepBeginTick / StepFrame
 #include "../miopan/replay/miopan_replay.h"   // MioPan_ReplayBeginTick / EndTick
 #include "../outgame/logo.h"        // InitLogo
@@ -315,6 +316,7 @@ GPHASE_ENUM pre_super(GPHASE_ENUM super)
 {
     ClearDrawEnv();
     MioPan_RendererBeginFrame();
+    MioPan_ForecastSettle();
     SetScissorRegister(0, *(u_long *)&(GetDrawEnv(0)->scissor1));
     SetScissorRegister(1, *(u_long *)&(GetDrawEnv(1)->scissor1));
     GET_SCISSOR_REGISTER(0);

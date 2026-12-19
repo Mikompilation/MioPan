@@ -26,6 +26,7 @@ int g_progress = 0;         /* how far into the original frame we are    */
 
 /* The running tick.  Before the first wait it is a whole frame. */
 int g_step = kOne;
+int g_reached = kOne;
 bool g_frame = true;
 bool g_starts = true;
 unsigned int g_frames = 0;
@@ -163,6 +164,7 @@ void MioPan_StepBeginTick(void)
     g_step = g_next_step;
     g_frame = g_next_frame;
     g_frames = g_next_frames;
+    g_reached = g_frame ? kOne : g_progress;
 }
 
 void MioPan_StepCompleteFrame(void)
@@ -173,9 +175,15 @@ void MioPan_StepCompleteFrame(void)
     }
     g_step += kOne - g_progress;
     g_progress = 0;
+    g_reached = kOne;
     g_frame = true;
     g_next_frames++;
     g_frames = g_next_frames;
+}
+
+float MioPan_StepProgress(void)
+{
+    return (float)g_reached / (float)kOne;
 }
 
 int MioPan_StepStartsFrame(void)

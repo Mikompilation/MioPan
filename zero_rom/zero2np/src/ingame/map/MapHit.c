@@ -22,6 +22,7 @@
 #include <libvu0.h>
 #include <stdio.h>
 #include "../../graphics/graph3d/g3dxVu0.h" /* g3dxVu0CopyVector */
+#include "../../miopan/os/miopan_redraw.h"   /* PORT */
 
 /* 0x3ecccccc -- one ULP below 0.4f, because the shipped value came back out
  * of the ROOM debug menu's DOOR_HIT_Z row via DbmSave(). */
@@ -388,3 +389,7 @@ int MapTesCallbackHit(MAPHIT_HEAD *hp, MAPHIT_DAT *dp, int type)        /* 328 *
 
     return 0;                                                           /* 348 */
 }
+
+/* PORT: what drawing changes here, saved to draw a frame again. */
+MIOPAN_REDRAWN(MapHitColLen);
+MIOPAN_REDRAWN(MapHitColPoint);

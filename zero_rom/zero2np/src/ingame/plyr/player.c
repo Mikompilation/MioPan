@@ -114,6 +114,8 @@
 
 #include <string.h>
 #include "../../graphics/graph3d/g3dxVu0.h" /* g3dxVu0CopyVector */
+#include "../../miopan/os/miopan_forecast.h"   /* PORT: MioPan_Forecasting */
+#include "../../miopan/os/miopan_redraw.h"   /* PORT */
 
 /* Defined further down; PlayerChangeMode() has to run the finder teardown and
  * sits ahead of it in the ROM's layout. */
@@ -186,8 +188,11 @@ int GetPlyrRoomID(void)                                                 /* 3852 
  * two rooms can have different light setups). */
 void SetPlyrAreaNo(int area_no)                                         /* 3858 */
 {
-    CFEneEntry::AreaChange(&fene_entry, area_no,                        /* 3860 */
-                           plyr_wrk.cmn_wrk.pr_info.area_no);
+    if (MioPan_Forecasting() == 0)                                      /* PORT */
+    {
+        CFEneEntry::AreaChange(&fene_entry, area_no,                    /* 3860 */
+                               plyr_wrk.cmn_wrk.pr_info.area_no);
+    }
 
     plyr_wrk.cmn_wrk.pr_info.area_no = (u_char)area_no;                 /* 3861 */
 
@@ -291,6 +296,11 @@ void SetPlayerFloor(int floor)
 void SetPlyrRoomID(int room_id)                                         /* 3866 */
 {
     plyr_wrk.cmn_wrk.pr_info.room_id = (u_char)room_id;                 /* 3868 */
+
+    if (MioPan_Forecasting() != 0)                                      /* PORT */
+    {
+        return;
+    }
 
     if (IsPlayerInBattle() == 0 && movie_projecterIsReq() != 0)         /* 3870 */
     {
@@ -1393,6 +1403,7 @@ static void _SetFlashlightHand(int move_sw)                             /* 4290 
      * rig to be seeded on the first call; zero-initialising it leaves a player
      * who starts indoors with a zero-range, zero-intensity flashlight. */
     static int old_out_info = -1;
+    MIOPAN_REDRAWN(old_out_info);                                       /* PORT */
 
     out_info = PlyrOutsideCheck();                                      /* 4335 */
 
@@ -4608,6 +4619,7 @@ u_char PlyrFinderAnaReplace(void)
 static void PlyrMoveChkFirstPerson(MOVE_BOX *mb, float *tv, float rot)
 {
     static float heading;                   /* off the view's yaw */
+    MIOPAN_REDRAWN(heading);
 
     u_char no_move;
     float  fr[4];
@@ -4631,11 +4643,11 @@ static void PlyrMoveChkFirstPerson(MOVE_BOX *mb, float *tv, float rot)
          * up, as ConvertRot2Dir() would have them. */
         if (s > 0.38268343f)
         {
-            mb->rot[1] += 0.069813162f;
+            mb->rot[1] += 0.069813162f * MioPan_ForecastShare();
         }
         else if (s < -0.38268343f)
         {
-            mb->rot[1] -= 0.069813162f;
+            mb->rot[1] -= 0.069813162f * MioPan_ForecastShare();
         }
         RotLimitChk(&mb->rot[1]);
 
@@ -4674,8 +4686,10 @@ static void PlyrMoveChkFirstPerson(MOVE_BOX *mb, float *tv, float rot)
 }
 
 /* Free-look ground movement.  Runs the camera-relative stick vector through
- * the turn logic, then hands the result to PlyrPosSet(). */
-void PlyrNModeCtrl(void)                                                /* 1829 */
+ * the turn logic, then hands the result to PlyrPosSet().
+ *
+ * PORT: the first half of PlyrNModeCtrl(), on its own for PlyrForecastMove(). */
+static void PlyrNModeMove(void)
 {
     float tv[4];
 
@@ -4731,6 +4745,11 @@ void PlyrNModeCtrl(void)                                                /* 1829 
     }
 
     PlyrPosSet(&plyr_wrk.cmn_wrk.mbox, tv);                             /* 1851 */
+}
+
+void PlyrNModeCtrl(void)                                                /* 1829 */
+{
+    PlyrNModeMove();
     PlyrNAnimeCtrl();                                                   /* 1853 */
 
     NearAllEneInfo(&plyr_wrk.cmn_wrk);                                  /* 1856 */
@@ -4764,6 +4783,38 @@ void PlyrFModeMoveCtrl(void)                                            /* 1888 
     }
 }
 
+/* PORT: the step PlyrNormalCtrl() would take next, and the torch with it, for a
+ * tick that does not complete a frame (miopan_forecast.h).  Only the modes she
+ * is steered in, or finishing a turn in: in the others her place is the
+ * animation's or the event's, and is known a frame ahead as it is. */
+void PlyrForecastMove(void)
+{
+    if (plyr_wrk.move_lock_cnt != 0 || plyr_wrk.cmn_wrk.mode == 9)
+    {
+        return;
+    }
+
+    PlyrFlashlight(1);                      /* as PlayerMainCmn() ends */
+
+    switch (plyr_wrk.cmn_wrk.mode)
+    {
+    case 0:
+        PlyrNModeMove();
+        break;
+    case 5:
+    case 7:
+        PlyrMotionMovement();
+        break;
+    case 6:
+        PlyrFModeMoveCtrl();
+        break;
+    default:
+        break;
+    }
+
+    PlyrFlashlight(1);
+}
+
 float PlyrMovePad(void)                                                 /* 1908 */
 {
     return GetMovePad(0);                                               /* 1912 */
@@ -4781,6 +4832,10 @@ void PlyrMoveChk(MOVE_BOX *mb, float *tv, float rot)                    /* 1916 
     static float  rs[2];                    /* sdata 3f39b8 */
     static float  keep_rot;                 /* sdata 3f39b0 */
     static u_char no_rot_cng2;              /* sdata 3f39ae */
+    MIOPAN_REDRAWN(ds);                     /* PORT */
+    MIOPAN_REDRAWN(rs);
+    MIOPAN_REDRAWN(keep_rot);
+    MIOPAN_REDRAWN(no_rot_cng2);
 
     u_char no_move;
     float fr[4];
@@ -5278,7 +5333,7 @@ void PadInfoTmpSave(u_char *dir_save, u_char dir_now,                   /* 2484 
 {
     u_int i;
 
-    if (MioPan_StepFrame() == 0)
+    if (MioPan_StepFrame() == 0 && MioPan_Forecasting() == 0)
     {
         return;     /* PORT: a history of original frames, not of ticks */
     }
@@ -5471,3 +5526,9 @@ void GetCenterPoint(float *center, float *t1, float *t2)
     center[2] = (t1[2] + t2[2]) * 0.5f;
     center[3] = 1.0f;
 }
+
+/* PORT: what drawing changes here, saved to draw a frame again. */
+MIOPAN_REDRAWN(plyr_wrk);
+MIOPAN_REDRAWN(debug_var);
+MIOPAN_REDRAWN(cam_cng_tm);
+MIOPAN_REDRAWN(plyr_move_operate_now);

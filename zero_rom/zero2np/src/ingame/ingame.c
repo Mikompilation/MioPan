@@ -96,6 +96,7 @@
 #include "../miopan/replay/miopan_replay.h" // MioPan_DrawCheck* (port)
 #include "../outgame/title_room.h"      // TitleRoomBeforeIngameReset (port)
 #include "../miopan/miopan_ui/miopan_rml_pause.h"  // MioPan_RmlPauseClose (port)
+#include "../miopan/os/miopan_forecast.h"   /* PORT: MioPan_ForecastRun */
 
 /* --------------------------------------------------------------------------
  *  ingame.o's own storage.
@@ -703,6 +704,7 @@ static void StoryNormalDraw(void)
     }
     else
     {
+        MioPan_ForecastRun();
         MioPan_RandRestore(rand_at_start);
     }
 

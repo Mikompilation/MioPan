@@ -39,6 +39,7 @@
 #include "../../sdk/libvu0.h"
 #include "../../system/os/system.h"      /* GetSystemHeapWrkP / sys_wrk */
 #include "../../miopan/os/miopan_redraw.h"   /* PORT: MIOPAN_REDRAWN */
+#include "../../miopan/os/miopan_forecast.h"   /* PORT: MioPan_Forecasting */
 
 /* The six canned screen-effect parameter sets the story script picks from
  * with EffectSetScreenEffectNo(); 0 is the ordinary walking-around look. */
@@ -609,6 +610,11 @@ void *SetEffects_FOCUS(int fl, int power)
 /* (alpha) -- id 8 */
 void *SetEffects_OVERLAP(int fl, int alpha)
 {
+    if (MioPan_Forecasting() != 0)
+    {
+        return nullptr;     /* PORT: the last frame's is still up */
+    }
+
     EFFECT_CONT *ec = SetEffectsBegin(0x08);                        /* 586 */
 
     if (ec == nullptr)                                              /* 557 */

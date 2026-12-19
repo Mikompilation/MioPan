@@ -50,6 +50,8 @@
 #include "../photo/m_plyr_camera.h"             /* m_plyr_camera               */
 #include "../plyr/player.h"                     /* IsFinderLocked              */
 #include "../plyr/unit_ctl.h"                   /* RotLimitChk                 */
+#include "../../miopan/os/miopan_forecast.h"   /* PORT: MioPan_Forecasting */
+#include "../../miopan/os/miopan_redraw.h"   /* PORT */
 
 /* The ROM's own PI.  EE GCC truncates float literals toward zero, so this is
  * one ulp below the libm constant -- see [[ee-gcc-truncates-float-literals]]
@@ -149,6 +151,11 @@ void FinderModeCameraCtrl(void)
     SetCamPos[3] = 1.0f;
     gra3dcamSetPosition(SetCamPos);                                     /* 70 */
 
+    /* PORT: a forecast (miopan_forecast.h) has turned by its share of what
+     * the scripted swings below turn in a frame. */
+    const float from_yaw   = pPlyrWrk->cmn_wrk.mbox.rot[1];
+    const float from_pitch = pPlyrWrk->frot_x;
+
     if ((pPlyrWrk->cmn_wrk.st.mvsta & 0x4000) != 0)                     /* 73 */
     {
         if (pPlyrWrk->cmn_wrk.mbox.mloop == 0.0f)                       /* 75 */
@@ -167,12 +174,15 @@ void FinderModeCameraCtrl(void)
                             pPlyrWrk->cmn_wrk.mbox.rot,
                             pPlyrWrk->cmn_wrk.mbox.rspd);
             RotLimitChk(&pPlyrWrk->cmn_wrk.mbox.rot[1]);                /* 82 */
+            MioPan_ForecastTurn(&pPlyrWrk->cmn_wrk.mbox.rot[1], from_yaw);      /* PORT */
         }
     }
     else
     {
         PointSearchCameraCtrl();                                        /* 86 */
         PlyrCamCondChk(pPlyrWrk, &pPlyrWrk->cmn_wrk.mbox);              /* 87 */
+        MioPan_ForecastTurn(&pPlyrWrk->cmn_wrk.mbox.rot[1], from_yaw);  /* PORT */
+        MioPan_ForecastTurn(&pPlyrWrk->frot_x, from_pitch);
         SetFinderRot(pPlyrWrk, &pPlyrWrk->cmn_wrk.mbox);                /* 88 */
     }
 
@@ -332,6 +342,7 @@ static void SetFinderRot(PLYR_WRK *pPlyrWrk, MOVE_BOX *pMoveBox)
     {
         rot *= 1.2f;                                                    /* 253 */
     }
+    rot *= MioPan_ForecastShare();                                      /* PORT */
 
     if ((FinderAimPadNow() & FC_PAD_LEFT) != 0 || pad_x < 0)            /* 256 */
     {
@@ -535,6 +546,8 @@ static void PconMahiCameraCtrl(MOVE_BOX *pMoveBox)
 {                                                                       /* 401 */
     static u_char time;                             /* sdata 3f08a6 */
     static u_char flag;                             /* sdata 3f08a7 */
+    MIOPAN_REDRAWN(time);                           /* PORT */
+    MIOPAN_REDRAWN(flag);
 
     if (time == 0)                                                      /* 404 */
     {
