@@ -18,6 +18,21 @@
 void motInitANI_CTRL(void);
 void motFreeANI_CTRL(ANI_CTRL *ani_ctrl);
 ANI_CTRL *motGetANI_CTRL(void);
+
+/* PORT: for showing a pose between two frames (miopan/os/miopan_forecast.h).
+ * The vertices posing a model writes into it, a run for each cloth and each part
+ * that morphs (hair is one), answering how many runs; and everything else posing
+ * it changes, held and put back. */
+struct MOT_VERTICES
+{
+    float (*v)[4];
+    int count;
+};
+#define MOT_VERTICES_MAX 96
+int  motListVertices(ANI_CTRL *ani_ctrl, MOT_VERTICES *runs);
+void motHoldState(ANI_CTRL *ani_ctrl);
+void motPutStateBack(void);
+
 void motReleaseOneAnm(void *ani_hndl);
 void motResetMdl(int mdl_no);
 void *motInitOneEnemyAnm(u_int *anm_p, u_int *mdl_p, u_int mdl_no, u_int anm_no);

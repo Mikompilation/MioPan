@@ -150,6 +150,8 @@ void FlyRelease(FLY_WRK *fw);
 
 /* One frame of every live creature, run at the end of EnemyMain(). */
 void FlyRule(void);
+void FlyForecastMove(float share);      /* PORT: miopan/os/miopan_forecast.h */
+int  FlyForecastPose(FLY_WRK *fw);
 /* Fade out every creature the player has in shot.  Called from player.o. */
 void PhotoFlyChk(void);
 /* Push one creature's own light set before it is drawn. */

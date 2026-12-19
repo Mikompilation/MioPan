@@ -48,6 +48,7 @@
 #include "../../system/os/system.h"
 #include "../enemy/enemy.h"
 #include "../../graphics/graph3d/g3dxVu0.h" /* g3dxVu0CopyVector */
+#include "../../miopan/os/miopan_redraw.h"   /* PORT */
 
 SIS_LOCAL_ALG sis_lalg;                 /* data 3450c0 */
 
@@ -702,3 +703,6 @@ void SaSetMvsta(SISALG_WRK *alg)                                        /* 613 *
         sis_wrk.cmn_wrk.st.mvsta &= ~(u_long)attr & 0xffffffffULL;
     }                                                                   /* 623 */
 }
+
+/* PORT: what drawing changes here, saved to draw a frame again. */
+MIOPAN_REDRAWN(sis_lalg);

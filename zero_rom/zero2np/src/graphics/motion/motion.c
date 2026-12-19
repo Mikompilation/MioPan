@@ -53,6 +53,8 @@
 #include <stdio.h>
 #include <string.h>
 #include "../../miopan/os/miopan_redraw.h"   /* PORT */
+#include <utility>
+#include <vector>
 
 /* Largest skeleton the frame buffers are sized for. */
 #define BONE_MAX        0x3c
@@ -2431,36 +2433,133 @@ void motGetLocalWorldMatrix(float (*LocalWorld)[4], u_int *mpk_p, int BoneId)
 MIOPAN_REDRAWN(ani_mdl);
 
 /* PORT: the part of an animation its record only points at: the pair of keys
- * being blended, the morph channels, and the cloth.  Ghosts and butterflies are
+ * being blended, the morph channels, and the cloth (and, for a redraw, the bones
+ * and vertices they end up in).  Ghosts and butterflies are
  * animated by the code that draws them, and two of a kind share one model, so
  * it has to be posed for each of them again. */
+static void motListState(ANI_CTRL &ani_ctrl, void (*keep)(void *data, unsigned int size))
+{
+    if (ani_ctrl.use == 0 || ani_ctrl.mot.dat == nullptr)
+    {
+        return;
+    }
+    if (ani_ctrl.mot.rst0 != nullptr)
+    {
+        keep(ani_ctrl.mot.rst0, 2 * motGetBoneNum(ani_ctrl.mot.dat) * sizeof(RST_DATA));
+    }
+    keep(ani_ctrl.mim, ani_ctrl.mim_num * sizeof(MIME_CTRL));
+    keep(ani_ctrl.bgmim, ani_ctrl.bg_num * sizeof(MIME_CTRL));
+    keep(ani_ctrl.wmim, ani_ctrl.wmim_num * sizeof(WMIM_CTRL));
+
+    if (ani_ctrl.cloth_ctrl == nullptr || manmdl_dat[ani_ctrl.mdl_no].cdat == nullptr)
+    {
+        return;
+    }
+    keep(ani_ctrl.collision_ctrl, sizeof(COLLISION_CTRL));
+    for (CLOTH_CTRL *cloth = ani_ctrl.cloth_ctrl; cloth->cdat->dat != nullptr; cloth++)
+    {
+        keep(cloth, sizeof(*cloth));
+        keep(cloth->particle, cloth->p_num * sizeof(C_PARTICLE));
+        keep(cloth->spring, cloth->spring_num * sizeof(SPRING));
+    }
+}
+
+int motListVertices(ANI_CTRL *ani_ctrl, MOT_VERTICES *runs)
+{
+    int num = 0;
+    const auto add = [&](float (*v)[4], u_int count)
+    {
+        for (int i = 0; i < num; i++)
+        {
+            if (runs[i].v == v)
+            {
+                return;     /* several channels can share a part */
+            }
+        }
+        if (v != nullptr && count != 0 && num < MOT_VERTICES_MAX)
+        {
+            runs[num].v = v;
+            runs[num].count = (int)count;
+            num++;
+        }
+    };
+
+    if (ani_ctrl->use == 0 || ani_ctrl->mot.dat == nullptr)
+    {
+        return 0;
+    }
+    if (ani_ctrl->cloth_ctrl != nullptr && ani_ctrl->mpk_p != nullptr &&
+        manmdl_dat[ani_ctrl->mdl_no].cdat != nullptr)
+    {
+        for (CLOTH_CTRL *cloth = ani_ctrl->cloth_ctrl; cloth->cdat->dat != nullptr; cloth++)
+        {
+            SGDFILEHEADER *sgd_p =
+                (SGDFILEHEADER *)GetFileInPak(ani_ctrl->mpk_p, cloth->cdat->sgd_id);
+            add(sgd_p->pVectorInfo->aAddress[SVA_UNIQUE].pvVertex.get(), cloth->p_num);
+        }
+    }
+    for (u_int i = 0; ani_ctrl->mim != nullptr && i < ani_ctrl->mim_num; i++)
+    {
+        const MIME_DAT *mdat = ani_ctrl->mim[i].mdat;
+        if (mdat != nullptr) { add(mdat->pkt, mdat->vtx_num); }
+    }
+    for (u_int i = 0; ani_ctrl->bgmim != nullptr && i < ani_ctrl->bg_num; i++)
+    {
+        const MIME_DAT *mdat = ani_ctrl->bgmim[i].mdat;
+        if (mdat != nullptr) { add(mdat->pkt, mdat->vtx_num); }
+    }
+    return num;
+}
+
+static std::vector<std::pair<void *, std::vector<unsigned char>>> mot_held;
+static size_t mot_held_num;
+
+static void motHold(void *data, unsigned int size)
+{
+    if (data == nullptr || size == 0)
+    {
+        return;
+    }
+    if (mot_held_num == mot_held.size())
+    {
+        mot_held.emplace_back();
+    }
+    mot_held[mot_held_num].first = data;
+    mot_held[mot_held_num].second.assign((unsigned char *)data, (unsigned char *)data + size);
+    mot_held_num++;
+}
+
+void motHoldState(ANI_CTRL *ani_ctrl)
+{
+    mot_held_num = 0;
+    motHold(ani_ctrl, sizeof(*ani_ctrl));
+    motListState(*ani_ctrl, motHold);
+}
+
+void motPutStateBack(void)
+{
+    for (size_t i = 0; i < mot_held_num; i++)
+    {
+        memcpy(mot_held[i].first, mot_held[i].second.data(), mot_held[i].second.size());
+    }
+}
+
 static void motRedrawList(void)
 {
     for (ANI_CTRL &ani_ctrl : ani_mdl)
     {
-        if (ani_ctrl.use == 0 || ani_ctrl.mot.dat == nullptr)
+        motListState(ani_ctrl, MioPan_RedrawKeepNow);
+        if (ani_ctrl.use != 0 && ani_ctrl.base_p != nullptr)
         {
-            continue;
+            SGDCOORDINATE *cp = ani_ctrl.base_p->coordp;
+            MioPan_RedrawKeepNow(cp, ani_ctrl.base_p->blocks * (u_int)sizeof(SGDCOORDINATE));
         }
-        if (ani_ctrl.mot.rst0 != nullptr)
-        {
-            MioPan_RedrawKeepNow(ani_ctrl.mot.rst0,
-                                 2 * motGetBoneNum(ani_ctrl.mot.dat) * sizeof(RST_DATA));
-        }
-        MioPan_RedrawKeepNow(ani_ctrl.mim, ani_ctrl.mim_num * sizeof(MIME_CTRL));
-        MioPan_RedrawKeepNow(ani_ctrl.bgmim, ani_ctrl.bg_num * sizeof(MIME_CTRL));
-        MioPan_RedrawKeepNow(ani_ctrl.wmim, ani_ctrl.wmim_num * sizeof(WMIM_CTRL));
 
-        if (ani_ctrl.cloth_ctrl == nullptr || manmdl_dat[ani_ctrl.mdl_no].cdat == nullptr)
+        MOT_VERTICES runs[MOT_VERTICES_MAX];
+        const int    num = motListVertices(&ani_ctrl, runs);
+        for (int i = 0; i < num; i++)
         {
-            continue;
-        }
-        MioPan_RedrawKeepNow(ani_ctrl.collision_ctrl, sizeof(COLLISION_CTRL));
-        for (CLOTH_CTRL *cloth = ani_ctrl.cloth_ctrl; cloth->cdat->dat != nullptr; cloth++)
-        {
-            MioPan_RedrawKeepNow(cloth, sizeof(*cloth));
-            MioPan_RedrawKeepNow(cloth->particle, cloth->p_num * sizeof(C_PARTICLE));
-            MioPan_RedrawKeepNow(cloth->spring, cloth->spring_num * sizeof(SPRING));
+            MioPan_RedrawKeepNow(runs[i].v, runs[i].count * sizeof(sceVu0FVECTOR));
         }
     }
 }

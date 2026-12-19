@@ -71,6 +71,8 @@
 #include "../../system/os/system.h"
 #include "../../miopan/miopan_memory.h"                 // MioPan_GetPs2Address
 #include "../../graphics/graph3d/g3dxVu0.h"   /* g3dxVu0CopyVector */
+#include "../../miopan/os/miopan_redraw.h"   /* PORT */
+#include "../../miopan/os/miopan_forecast.h"
 
 /* Animation scripts.  Each entry is {animation, interpolation frames, loop
  * count}; loop -1 means "until interrupted" and animation 0xff terminates. */
@@ -518,6 +520,51 @@ void SisterMain(void)                                                   /* 569 *
         param.chest_spd = 0.03f;
         sceVu0CopyVector(param.pos, sis_wrk.cmn_wrk.headpos);
     }                                                                   /* 686 */
+}
+
+/* PORT: the step SisterMain() would give her next (miopan_forecast.h).  What is
+ * left out is what answers to something happening -- damage, a door, the
+ * behaviour script -- and where one of those has her, she goes on as she was. */
+void SisterForecastMove(void)
+{
+    if (sis_wrk.on == 0)
+    {
+        return;
+    }
+    if (sis_wrk.lock_cnt != 0)
+    {
+        SisterPosUpdate();
+        return;
+    }
+    if (IsReadySisMdl() == 0 || sis_wrk.cmn_wrk.mode == 9)
+    {
+        return;
+    }
+
+    const int follows = sis_algo.amode == 0 || sis_algo.amode == 3;
+
+    sis_wrk.pl_dist = GetDistV(sis_wrk.cmn_wrk.mbox.pos, plyr_wrk.cmn_wrk.mbox.pos);
+    if (follows)
+    {
+        CalcSisDist();
+        MoveSisStairs();
+        CheckSisGhost();
+        SetSisterStatus();
+
+        switch (sis_algo.amode)
+        {
+        case 0: ModeSisTrace();    break;
+        case 3: ModeSisAeneFind(); break;
+        }
+    }
+
+    SisterPosUpdate();
+
+    if (follows && (u_char)(sis_wrk.cmn_wrk.mode - 1) > 3 &&
+        sis_algo.amode != 6 && sis_algo.amode != 2)
+    {
+        SisterNAnimeCtrl();
+    }
 }
 
 int SisterGameOver(void)                                                /* 690 */
@@ -1123,6 +1170,7 @@ void CheckSisGhost(void)                                                /* 3345 
 void SetSisterStatus(void)                                              /* 1023 */
 {
     static u_int turn_chk_time;
+    MIOPAN_REDRAWN(turn_chk_time);                                      /* PORT */
 
     float dist = GetDistV(sis_wrk.cmn_wrk.mbox.pos, plyr_wrk.cmn_wrk.mbox.pos);
 
@@ -3550,3 +3598,8 @@ void SisterDebug(void)                                                  /* 3623 
 
     DrawSisDummy();                                                     /* 3655 */
 }
+
+/* PORT: what drawing changes here, saved to draw a frame again. */
+MIOPAN_REDRAWN(sis_wrk);
+MIOPAN_REDRAWN(sis_trace);
+MIOPAN_REDRAWN(sis_algo);

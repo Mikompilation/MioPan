@@ -30,6 +30,7 @@
 #include <stdlib.h>                             /* rand                      */
 #include <string.h>
 #include "../../miopan/os/miopan_redraw.h"   /* PORT */
+#include "../../miopan/os/miopan_forecast.h"
 
 #define ROPE_CTRL_MAX      20   /* rope_ctrl[] slots                          */
 #define ROPE_FREE          0xffff
@@ -943,7 +944,8 @@ static int motClothWind(CLOTH_CTRL *cloth)
     sceVu0ScaleVector(wind, cloth->w_ctrl.dir, cloth->w_ctrl.pow);      /* 1790 */
 
     /* PORT: sys_wrk.count in the ROM; original frames, not ticks. */
-    t = (int)MioPan_StepFrameCount() % cloth->w_ctrl.cycle;             /* 1791 */
+    t = ((int)MioPan_StepFrameCount() + MioPan_Forecasting()) %         /* 1791 */
+        cloth->w_ctrl.cycle;
 
     if (t == 0)                                                         /* 1793 */
     {

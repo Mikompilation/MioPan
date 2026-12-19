@@ -373,6 +373,8 @@ void InitEnemy(void);
  * effect positions are still refreshed), and reduced to the ENE_WRK sweep
  * while the draw lock is. */
 void EnemyMain(void);
+int  EnemyIsStopped(void);              /* PORT: miopan/os/miopan_forecast.h */
+void EnemyForecastMove(float share);
 /* The event-phase counterpart: runs every slot without the battle gating, so
  * ghosts keep animating through a cutscene.  Hostile ghosts run under the act
  * lock, passive ones do not. */

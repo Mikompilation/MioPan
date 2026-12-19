@@ -75,6 +75,8 @@
 #include "../../graphics/obj_draw_ctrl.h"       /* GetEneDrawFLG               */
 #include "../../graphics/graph3d/g3dxVu0.h" /* g3dxVu0CopyVector */
 #include "../../miopan/os/miopan_redraw.h"   /* PORT */
+#include "../../miopan/os/miopan_step.h"     /* PORT: MioPan_StepFrameCount */
+#include "../../miopan/os/miopan_forecast.h"
 
 /* --------------------------------------------------------------------------
  *  Module state
@@ -608,7 +610,8 @@ static void _EnemyAnimationProc(ENE_WRK *ew)                            /* 573 *
         ani_ctrl->bgmim[i].reso = ew->ani_reso;                         /* 608 */
     }
 
-    if (ani_ctrl->tanm_p != nullptr)                                    /* 610 */
+    if (ani_ctrl->tanm_p != nullptr &&                                  /* 610 */
+        MioPan_Forecasting() == 0)                                      /* PORT */
     {
         motEneTexAnm(ani_ctrl, mdl_no);                                 /* 611 */
     }
@@ -625,7 +628,10 @@ static void _EnemyAnimationProc(ENE_WRK *ew)                            /* 573 *
     }
 
     mimSetVertex(ani_ctrl);                                             /* 624 */
-    EneSpeMimeCtrl(ani_ctrl);                                           /* 626 */
+    if (MioPan_Forecasting() == 0)      /* PORT: a blink to start */
+    {
+        EneSpeMimeCtrl(ani_ctrl);                                       /* 626 */
+    }
 
     if (hs2 != nullptr)                                                 /* 628 */
     {
@@ -2121,6 +2127,143 @@ float (*FlyGetMatrix(FLY_WRK *fw))[4][4]                                /* 2267 
     return nullptr;                                                     /* 2276 */
 }
 
+/* PORT: between two frames (miopan_forecast.h).
+ *
+ * A ghost is posed by its drawing, from where the rule left it.  So a tick in
+ * between takes the step the rule would take next here, and poses it twice when
+ * it draws: as the last frame did, then a frame on, and shows part of the way.
+ * Its script is not run ahead.  That may start sounds, attacks and loads.  Mostly
+ * it puts the ghost somewhere rather than moves it, but it can glide one to a
+ * point, a bit a frame (EJobM's).  That shows in what the ghost did beyond the
+ * rule's step: the same twice running is taken to go on. */
+struct ENE_FORECAST
+{
+    MOVE_BOX     from;
+    MOVE_BOX     next;
+    int          on;
+
+    /* The last frame's, kept from one forecast to the next. */
+    unsigned int frame;
+    int          dat_no;
+    float        step[4];       /* where the rule alone would have had it */
+    float        script[4];     /* and how far from there it ended up     */
+    float        glide[4];      /* what is taken to go on                 */
+};
+static ENE_FORECAST ene_forecast[ENE_WRK_MAX];
+
+/* What the script adds to this ghost's step, going by the last two frames. */
+static void EnemyScriptGlide(ENE_FORECAST *fc, const ENE_WRK *ew)
+{
+    const unsigned int frame = MioPan_StepFrameCount();
+    float              script[4];
+    float              turn[4];
+
+    if (fc->frame == frame && fc->dat_no == ew->dat_no)
+    {
+        return;                 /* another tick of the same frame */
+    }
+    _ClearVector(fc->glide);
+    _ClearVector(script);
+    if (fc->frame + 1 == frame && fc->dat_no == ew->dat_no)
+    {
+        sceVu0SubVector(script, (float *)ew->mbox.pos, fc->step);
+        sceVu0SubVector(turn, script, fc->script);
+        script[3] = turn[3] = 0.0f;
+
+        const float size = sceVu0InnerProduct(script, script);
+        if (size > 0.01f && size < 60.0f * 60.0f &&
+            sceVu0InnerProduct(turn, turn) < 0.04f * size)
+        {
+            g3dxVu0CopyVector(fc->glide, script);
+        }
+    }
+    g3dxVu0CopyVector(fc->script, script);
+    fc->frame  = frame;
+    fc->dat_no = ew->dat_no;
+}
+
+/* Whether EnemyMain() would turn back at the door. */
+int EnemyIsStopped(void)
+{
+    return enemy_anim_lock_cnt != 0 || enemy_draw_lock_cnt != 0 ||
+           plyr_wrk.cmn_wrk.mode == 9 || sis_wrk.cmn_wrk.mode == 9;
+}
+
+void EnemyForecastMove(float share)
+{
+    int i;
+
+    const int stands = EnemyIsStopped() != 0 || enemy_act_lock_cnt != 0 ||
+                       debug_var.ene_stop != 0;
+
+    for (i = 0; i < ENE_WRK_MAX; i++)
+    {
+        ene_forecast[i].on   = ene_wrk[i].status == ENE_STATUS_ACT;
+        ene_forecast[i].from = ene_wrk[i].mbox;
+    }
+    for (i = 0; i < ENE_WRK_MAX && stands == 0; i++)
+    {
+        ENE_WRK *ew = &ene_wrk[i];
+        int      n;
+
+        if (ew->status != ENE_STATUS_ACT) { continue; }
+
+        EnemyScriptGlide(&ene_forecast[i], ew);
+        if ((ew->st.sta & 3) == 0)        { EneMoveCtrl(ew); }
+        g3dxVu0CopyVector(ene_forecast[i].step, ew->mbox.pos);
+        sceVu0AddVector(ew->mbox.pos, ew->mbox.pos, ene_forecast[i].glide);
+
+        for (n = 0; n < 3 && (ew->attr & 0x1000) != 0; n++)
+        {
+            const int c = ew->dat->child_ene[n] < 0
+                              ? -1 : SearchEneWrkNo(ew->type, ew->dat->child_ene[n]);
+
+            if (c < 0) { continue; }
+            sceVu0CopyVector(ene_wrk[c].mbox.rot, ew->mbox.rot);
+            sceVu0AddVector(ene_wrk[c].mbox.pos, ew->mbox.pos, ene_wrk[c].adjp);
+        }
+    }
+    for (i = 0; i < ENE_WRK_MAX; i++)
+    {
+        MOVE_BOX *mb = &ene_wrk[i].mbox;
+
+        ene_forecast[i].next = *mb;
+        MioPan_ForecastBlendBox(mb, &ene_forecast[i].from, &ene_forecast[i].next, share);
+    }
+}
+
+/* Nonzero when it has seen to the cloth as well. */
+static int EnemyForecastPose(ENE_WRK *ew)
+{
+    const ENE_FORECAST *fc       = &ene_forecast[ew - &ene_wrk[0]];
+    ANI_CTRL           *ani_ctrl = ew->ani_ctrl_p;
+    const MOVE_BOX      now      = ew->mbox;
+
+    if (MioPan_Redrawing() == 0 || fc->on == 0 || ani_ctrl == nullptr ||
+        ani_ctrl->base_p == nullptr || ew->cmn_dat == nullptr)
+    {
+        return 0;
+    }
+
+    ew->mbox = fc->from;
+    _EnemyAnimationProc(ew);
+    acsClothCtrl(ani_ctrl, ani_ctrl->mpk_p, ani_ctrl->mdl_no, 0);
+    MioPan_ForecastKeepPose(MIOPAN_POSE_OTHER, ani_ctrl);
+
+    /* Another ghost with this model goes on from here, not from a frame on. */
+    motHoldState(ani_ctrl);
+    MioPan_ForecastEnter();
+    ew->mbox = fc->next;
+    _EnemyAnimationProc(ew);
+    acsClothCtrl(ani_ctrl, ani_ctrl->mpk_p, ani_ctrl->mdl_no, 0);
+    MioPan_ForecastBlendPose(MIOPAN_POSE_OTHER, ani_ctrl, MioPan_ForecastShare());
+    MioPan_ForecastLeave();
+    motPutStateBack();
+
+    ew->mbox = now;
+    return 1;
+}
+
 /* Draw one ghost.  The bounding-box test is a cull, not a correctness check:
  * charbbGet() failing (no box at all) draws anyway.  Two passive ghosts --
  * data numbers 2 and 0x22 -- are drawn unconditionally, because they are
@@ -2132,6 +2275,7 @@ void EnemyDrawOne(ENE_WRK *ew)                                          /* 2292 
     u_int          mdl_no;
     float          avWorldBB[8][4];
     int            flg;
+    int            forecast;
 
     if (GetEneDrawFLG() == 0)              { return; }                  /* 2300 */
     if (enemy_draw_lock_cnt != 0)          { return; }                  /* 2304 */
@@ -2140,7 +2284,11 @@ void EnemyDrawOne(ENE_WRK *ew)                                          /* 2292 
     ani_ctrl = ew->ani_ctrl_p;
     mdl_no   = ani_ctrl->mdl_no;
 
-    _EnemyAnimationProc(ew);
+    forecast = EnemyForecastPose(ew);                                   /* PORT */
+    if (forecast == 0)
+    {
+        _EnemyAnimationProc(ew);
+    }
 
     GetMdlNeckPos(ew->mpos.p0, ani_ctrl, (u_short)mdl_no);              /* 2320 */
     GetMdlWaistPos(ew->mpos.p1, ani_ctrl, (u_short)mdl_no);             /* 2321 */
@@ -2156,7 +2304,10 @@ void EnemyDrawOne(ENE_WRK *ew)                                          /* 2292 
     pSGDTop  = (SGDFILEHEADER *)ani_ctrl->base_p;                       /* 2334 */
 
     MorphRun(ani_ctrl, ani_ctrl->mpk_p);                                /* 2338 */
-    acsClothCtrl(ani_ctrl, ani_ctrl->mpk_p, mdl_no, 0);                 /* 2340 */
+    if (forecast == 0)                                                  /* PORT */
+    {
+        acsClothCtrl(ani_ctrl, ani_ctrl->mpk_p, mdl_no, 0);             /* 2340 */
+    }
 
     if (charbbGet(avWorldBB, ani_ctrl,                                  /* 2361 */
                   ani_ctrl->base_p->coordp.get()->matCoord) == 0 ||
@@ -2266,7 +2417,10 @@ int FlyDrawOne(FLY_WRK *fw)                                             /* 2489 
     ani_ctrl = fw->ani_ctrl;                                            /* 2497 */
     pSGDTop  = (SGDFILEHEADER *)ani_ctrl->base_p;
 
-    flyAnimationProc(fw);                                               /* 2509 */
+    if (FlyForecastPose(fw) == 0)                                       /* PORT */
+    {
+        flyAnimationProc(fw);                                           /* 2509 */
+    }
 
     gra3dLightEnablePush();                                             /* 2511 */
     SetFlyLight(fw);                                                    /* 2514 */

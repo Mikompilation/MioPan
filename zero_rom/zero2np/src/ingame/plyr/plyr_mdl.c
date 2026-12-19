@@ -52,6 +52,7 @@
 #include "../event/prg/ev_macro.h"
 #include "../../miopan/os/miopan_forecast.h"   /* PORT: MioPan_Forecasting */
 #include "../../miopan/os/miopan_redraw.h"   /* PORT */
+#include "../../graphics/motion/accessory.h"
 
 struct MDL_REQ_SAVE
 {
@@ -546,10 +547,7 @@ void CalcGirlCoord(int pause_flg)
 
     u_int frame = motGetNowFrame(&ani_ctrl->mot);
     movGetMoveval(plyr_wrk.spd, plyr_wrk.old_spd, ani_ctrl, frame >> 1, 0.0f);
-    if (MioPan_Forecasting() == 0)      /* PORT: writes the model in place */
-    {
-        mimSetVertex(ani_ctrl);
-    }
+    mimSetVertex(ani_ctrl);
 
     sceVu0UnitMatrix(cp->matCoord);
     cp->matCoord[0][0] = 25.0f;
@@ -581,53 +579,27 @@ void CalcGirlCoord(int pause_flg)
 
 /* PORT: the two halves of drawing her between two frames (miopan_forecast.h).
  * First the pose the next frame will have, keeping the one the last frame had;
- * then every bone part of the way from that one to this. */
-static float s_forecast_from[64][4][4];
-static int   s_forecast_bones;
-
+ * then part of the way from that one to this. */
 int PlyrForecastPose(void)
 {
-    s_forecast_bones = 0;
     if (plyr_wrk.move_lock_cnt != 0 || IsReadyPlyrMdl() == 0)
     {
         return 0;
     }
 
-    HeaderSection *hs = plyr_data.GetAniCtrl()->base_p;
-    SGDCOORDINATE *cp = hs->coordp;
+    ANI_CTRL *ani_ctrl = plyr_data.GetAniCtrl();
 
-    s_forecast_bones = (int)hs->blocks - 1;
-    if (s_forecast_bones > 64)
-    {
-        s_forecast_bones = 64;
-    }
-    for (int i = 0; i < s_forecast_bones; i++)
-    {
-        sceVu0CopyMatrix(s_forecast_from[i], cp[i].matCoord);
-    }
-
+    MioPan_ForecastKeepPose(MIOPAN_POSE_MIO, ani_ctrl);
     CalcGirlCoord(0);
+    acsClothCtrl(ani_ctrl, ani_ctrl->mpk_p, ani_ctrl->mdl_no, 0);
     return 1;
 }
 
 void PlyrForecastPoseBlend(float share)
 {
     ANI_CTRL *ani_ctrl = plyr_data.GetAniCtrl();
-    HeaderSection *hs = ani_ctrl->base_p;
-    SGDCOORDINATE *cp = hs->coordp;
-    float moved[4];
 
-    /* Put somewhere else, or not posed before: she is there, not on the way. */
-    sceVu0SubVector(moved, cp->matCoord[3], s_forecast_from[0][3]);
-    if (sceVu0InnerProduct(moved, moved) < 300.0f * 300.0f)
-    {
-        for (int i = 0; i < s_forecast_bones; i++)
-        {
-            MioPan_ForecastBlendMatrix(cp[i].matCoord, s_forecast_from[i],
-                                       cp[i].matCoord, share);
-        }
-        sgdCalcBoneCoordinate(cp, (int)hs->blocks - 1);
-    }
+    MioPan_ForecastBlendPose(MIOPAN_POSE_MIO, ani_ctrl, share);
 
     GetMdlWaistPos(plyr_wrk.bwp, ani_ctrl, (u_short)ani_ctrl->mdl_no);
     GetMdlNeckPos(plyr_wrk.cmn_wrk.headpos, ani_ctrl, (u_short)ani_ctrl->mdl_no);

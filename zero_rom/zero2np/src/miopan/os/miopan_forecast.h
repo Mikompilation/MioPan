@@ -39,6 +39,11 @@ float MioPan_ForecastKeep(float keep);
 /* And for an angle code has just turned by a whole frame's worth. */
 void MioPan_ForecastTurn(float *angle, float from);
 
+/* Run something drawing needs a frame ahead as part of the forecast: between
+ * these, MioPan_Forecasting() answers 1.  Only in a tick in between. */
+void MioPan_ForecastEnter(void);
+void MioPan_ForecastLeave(void);
+
 /* Blend the orientation, row lengths and position of `from` and `to`. */
 void MioPan_ForecastBlendMatrix(float (*out)[4], const float (*from)[4],
                                 const float (*to)[4], float share);
@@ -50,6 +55,16 @@ void MioPan_ForecastRun(void);
 /* Top of a tick: the renderer still looks through the forecast's camera.  Give
  * it the game's own again, for the frames the game leaves it alone. */
 void MioPan_ForecastSettle(void);
+
+/* Whoever is posed by an ANI_CTRL: remember the pose its model is in, cloth and
+ * hair included, and once the next one is in place go back part of the way to it.
+ * One put somewhere else meanwhile stays there.  A slot holds one pose. */
+#define MIOPAN_POSE_MIO    0
+#define MIOPAN_POSE_MAYU   1
+#define MIOPAN_POSE_OTHER  2
+struct ANI_CTRL;
+void MioPan_ForecastKeepPose(int slot, struct ANI_CTRL *ani_ctrl);
+void MioPan_ForecastBlendPose(int slot, struct ANI_CTRL *ani_ctrl, float share);
 
 #ifdef __cplusplus
 }

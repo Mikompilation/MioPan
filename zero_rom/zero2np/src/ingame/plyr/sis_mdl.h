@@ -55,6 +55,8 @@ void *sis_mdlGetAlgAdrs(void);
 /* ---- per-frame -------------------------------------------------------- */
 void sis_mdlMotionWork(void);
 void sisterAnimationProc(void);
+int  SisterForecastPose(void);          /* PORT: miopan/os/miopan_forecast.h */
+void SisterForecastPoseBlend(float share);
 
 /* ---- sound bank ------------------------------------------------------- */
 int sis_mdlBankPlay(int no, int effect, int loop, int fade_time,

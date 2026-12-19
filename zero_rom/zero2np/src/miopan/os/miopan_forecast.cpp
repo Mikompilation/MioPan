@@ -9,15 +9,22 @@
 #include "../../common/variable.h"
 #include "../../debug/camera_menu.h"
 #include "../../graphics/graph3d/gra3d.h"
+#include "../../graphics/graph3d/gra3dSGDData.h"
+#include "../../graphics/motion/motion.h"
 #include "../../ingame/camera/first_person_camera.h"
 #include "../../ingame/camera/map_camera.h"
 #include "../../ingame/camera/third_person_camera.h"
+#include "../../ingame/enemy/enemy.h"
+#include "../../ingame/enemy/fly_ctrl.h"
 #include "../../ingame/plyr/player.h"
 #include "../../ingame/plyr/plyr_mdl.h"
+#include "../../ingame/plyr/sis_mdl.h"
+#include "../../ingame/plyr/sister.h"
 #include "../../ingame/plyr/unit_ctl.h"
 
 #include <cmath>
 #include <cstring>
+#include <vector>
 
 namespace
 {
@@ -33,6 +40,13 @@ constexpr int kModeFinder = 6;
 bool g_forecasting = false;
 bool g_camera_moved = false;    /* the renderer looks through a forecast's */
 float g_share = 1.0f;
+
+struct Pose
+{
+    std::vector<float> bones;       /* a 4x4 each */
+    std::vector<float> vertices;    /* of cloth and morphs, x, y, z, w each */
+};
+Pose g_poses[3];
 
 struct Quat
 {
@@ -255,9 +269,105 @@ void BlendLight(G3DLIGHT &light, const G3DLIGHT &from, float share)
     }
 }
 
+/* Where somebody who moved from `from` to `to` in the frame is now.  Effects
+ * take pos - bpos for a speed, so that is left a whole frame's. */
+MOVE_BOX BoxNow(const MOVE_BOX &from, const MOVE_BOX &to, float share)
+{
+    MOVE_BOX now = to;
+    if (Distance(from.pos, to.pos) < kCutMove)
+    {
+        LerpVector(now.pos, from.pos, to.pos, share);
+    }
+    for (int i = 0; i < 3; i++)
+    {
+        now.bpos[i] = now.pos[i] - (to.pos[i] - to.bpos[i]);
+    }
+    return now;
+}
+
 } // namespace
 
+void MioPan_ForecastBlendBox(MOVE_BOX *out, const MOVE_BOX *from, const MOVE_BOX *to,
+                             float share)
+{
+    MOVE_BOX now = BoxNow(*from, *to, share);
+    for (int i = 0; i < 3; i++)
+    {
+        now.rot[i] = Turned(from->rot[i], to->rot[i], share);
+    }
+    *out = now;
+}
+
 extern "C" {
+
+void MioPan_ForecastEnter(void)
+{
+    g_share = MioPan_StepProgress();
+    g_forecasting = true;
+}
+
+void MioPan_ForecastLeave(void)
+{
+    g_forecasting = false;
+}
+
+void MioPan_ForecastKeepPose(int slot, ANI_CTRL *ani_ctrl)
+{
+    Pose &pose = g_poses[slot];
+    HeaderSection *hs = ani_ctrl->base_p;
+    SGDCOORDINATE *cp = hs->coordp;
+    const int bones = (int)hs->blocks - 1;
+
+    pose.bones.resize((size_t)bones * 16);
+    for (int i = 0; i < bones; i++)
+    {
+        std::memcpy(&pose.bones[(size_t)i * 16], cp[i].matCoord, sizeof(cp[i].matCoord));
+    }
+    MOT_VERTICES runs[MOT_VERTICES_MAX];
+    const int num = motListVertices(ani_ctrl, runs);
+    pose.vertices.clear();
+    for (int run = 0; run < num; run++)
+    {
+        const float *v = runs[run].v[0];
+        pose.vertices.insert(pose.vertices.end(), v, v + (size_t)runs[run].count * 4);
+    }
+}
+
+void MioPan_ForecastBlendPose(int slot, ANI_CTRL *ani_ctrl, float share)
+{
+    const Pose &pose = g_poses[slot];
+    HeaderSection *hs = ani_ctrl->base_p;
+    SGDCOORDINATE *cp = hs->coordp;
+    const size_t bones = hs->blocks - 1;
+
+    if (pose.bones.size() != bones * 16 || Distance(&pose.bones[12], cp->matCoord[3]) >= kCutMove)
+    {
+        return;
+    }
+    for (size_t i = 0; i < bones; i++)
+    {
+        float from[4][4];
+        std::memcpy(from, &pose.bones[i * 16], sizeof(from));
+        MioPan_ForecastBlendMatrix(cp[i].matCoord, from, cp[i].matCoord, share);
+    }
+    sgdCalcBoneCoordinate(cp, (int)bones);
+
+    /* In the space of the bone it hangs from, so it goes with the body. */
+    MOT_VERTICES runs[MOT_VERTICES_MAX];
+    const int num = motListVertices(ani_ctrl, runs);
+    size_t at = 0;
+    for (int run = 0; run < num; run++)
+    {
+        if (at + (size_t)runs[run].count * 4 > pose.vertices.size())
+        {
+            break;
+        }
+        for (int i = 0; i < runs[run].count; i++, at += 4)
+        {
+            LerpVector(runs[run].v[i], &pose.vertices[at], runs[run].v[i], share);
+        }
+    }
+}
 
 int MioPan_Forecasting(void)
 {
@@ -339,27 +449,20 @@ void MioPan_ForecastRun(void)
     /* The frame's own order: her pose from where she stands, then the step she
      * takes, then the camera. */
     const bool posed = PlyrForecastPose() != 0;
+    const MOVE_BOX mayu_from = sis_wrk.cmn_wrk.mbox;
     const MOVE_BOX from = box;
     const float from_pitch = plyr_wrk.frot_x;
     const PROOM_INFO room = mio.pr_info;
 
     PlyrForecastMove();
+    SisterForecastMove();       /* may push Mio back out of her */
 
     const MOVE_BOX next = box;
     const bool finder = mio.mode == kModeFinder;
     const bool eyes = FirstPersonViewActive() != 0;
     const bool shoulder = ThirdPersonViewActive() != 0;
 
-    MOVE_BOX now = next;
-    if (Distance(from.pos, next.pos) < kCutMove)
-    {
-        LerpVector(now.pos, from.pos, next.pos, share);
-    }
-    /* Effects take pos - bpos for her speed: leave it a whole frame's. */
-    for (int i = 0; i < 3; i++)
-    {
-        now.bpos[i] = now.pos[i] - (next.pos[i] - next.bpos[i]);
-    }
+    const MOVE_BOX now = BoxNow(from, next, share);
 
     if (finder || eyes)
     {
@@ -384,6 +487,15 @@ void MioPan_ForecastRun(void)
         box = now;
         box.rot[1] = yaw;
     }
+
+    if (SisterForecastPose() != 0)
+    {
+        SisterForecastPoseBlend(share);
+    }
+    MioPan_ForecastBlendBox(&sis_wrk.cmn_wrk.mbox, &mayu_from, &sis_wrk.cmn_wrk.mbox, share);
+
+    EnemyForecastMove(share);
+    FlyForecastMove(share);
 
     /* She is in the next room when the game has prepared for it. */
     mio.pr_info = room;

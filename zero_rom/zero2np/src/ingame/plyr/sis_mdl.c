@@ -48,6 +48,9 @@
 #include "../../system/eeiop/cddat.h"
 #include "../../system/eeiop/sndbank.h"
 #include "../event/prg/ev_macro.h"
+#include "../../miopan/os/miopan_redraw.h"   /* PORT */
+#include <string.h>
+#include "../../miopan/os/miopan_forecast.h"
 
 /* Same two-state "she got bored of looking at that" machine plyr_mdl.c has.
  * globals.txt types the variable itself as a plain int here, not as the
@@ -252,6 +255,11 @@ int sis_mdlBankPlay(int no, int effect, int loop, int fade_time,
 {
     int bank_no = sis_data.GetSndBankNo();
 
+    if (MioPan_Forecasting() != 0)
+    {
+        return 0x300000;                /* PORT: not said yet */
+    }
+
     if (bank_no != -1)
     {
         return SndBankPlay(bank_no, no, effect, loop, vol, pitch, fade_time, s3d); /* 214 */
@@ -395,7 +403,28 @@ void sisterAnimationProc(void)                                          /* 314 *
 
     SetRT2BaseMtx(sis_data.GetAniCtrl(), sis_wrk.cmn_wrk.mbox.pos,
                   sis_wrk.cmn_wrk.mbox.rot);                            /* 355 */
-    motLookAtCtrl(sis_data.GetAniCtrl(), SisNeckGetParam());            /* 358 */
+    /* PORT: the next frame's target is still being gathered when a forecast
+     * (miopan_forecast.h) poses her, so it goes on from the last: somebody
+     * walking, mostly, so on by as much as it has just moved. */
+    static LOOK_AT_PARAM looks_at;
+    static float         looks_at_moves[4];
+    LOOK_AT_PARAM        param = looks_at;
+    if (MioPan_Forecasting() == 0)
+    {
+        param = *SisNeckGetParam();
+        sceVu0SubVector(looks_at_moves, param.pos, looks_at.pos);
+        if (looks_at.enable == 0 ||
+            sceVu0InnerProduct(looks_at_moves, looks_at_moves) > 100.0f * 100.0f)
+        {
+            memset(looks_at_moves, 0, sizeof(looks_at_moves));  /* something else */
+        }
+        looks_at = param;
+    }
+    else
+    {
+        sceVu0AddVector(param.pos, param.pos, looks_at_moves);
+    }
+    motLookAtCtrl(sis_data.GetAniCtrl(), &param);                       /* 358 */
     SetCoordinate(sis_data.GetAniCtrl(), sis_wrk.cmn_wrk.mbox.pos,
                   sis_wrk.cmn_wrk.mbox.rot);                            /* 362 */
 
@@ -406,6 +435,30 @@ void sisterAnimationProc(void)                                          /* 314 *
 
     acsClothCtrl(sis_data.GetAniCtrl(), sis_data.GetAniCtrl()->mpk_p,
                  (u_int)GetSisterMdlNo(), 0);                           /* 369 */
+}
+
+/* PORT: as PlyrForecastPose(), for her.  SisterForecastMove() comes first: her
+ * pose is taken after her step, where Mio's is before it. */
+int SisterForecastPose(void)
+{
+    if (IsReadySisMdl() == 0 || IsSisWrk() == 0)
+    {
+        return 0;
+    }
+
+    MioPan_ForecastKeepPose(MIOPAN_POSE_MAYU, sis_data.GetAniCtrl());
+    sisterAnimationProc();
+    return 1;
+}
+
+void SisterForecastPoseBlend(float share)
+{
+    ANI_CTRL *ani_ctrl = sis_data.GetAniCtrl();
+
+    MioPan_ForecastBlendPose(MIOPAN_POSE_MAYU, ani_ctrl, share);
+
+    GetMdlWaistPos(sis_wrk.bwp, ani_ctrl, (u_short)GetSisterMdlNo());
+    GetMdlNeckPos(sis_wrk.cmn_wrk.headpos, ani_ctrl, (u_short)GetSisterMdlNo());
 }
 
 /* File-static here, unlike the identically named global in plyr_mdl.c -- the
@@ -678,3 +731,21 @@ void sisterDrawShadow(void)                                             /* 783 *
                                     _GetEmulationLightdataCreationDataRef()); /* 802 */
     }
 }
+
+/* PORT: what drawing changes here, saved to draw a frame again. */
+MIOPAN_REDRAWN(sis_data);
+MIOPAN_REDRAWN(sis_neck_now_param);
+MIOPAN_REDRAWN(sis_neck_flg);
+
+/* PORT: the bones a forecast poses (miopan_forecast.h). */
+static void SisRedrawList(void)
+{
+    if (IsReadySisMdl() != 0 && sis_data.GetAniCtrl() != nullptr &&
+        sis_data.GetAniCtrl()->base_p != nullptr)
+    {
+        HeaderSection *hs = sis_data.GetAniCtrl()->base_p;
+        SGDCOORDINATE *cp = hs->coordp;
+        MioPan_RedrawKeepNow(cp, hs->blocks * (u_int)sizeof(SGDCOORDINATE));
+    }
+}
+[[maybe_unused]] static const int sis_redraw_listed = MioPan_RedrawKeepList(SisRedrawList);

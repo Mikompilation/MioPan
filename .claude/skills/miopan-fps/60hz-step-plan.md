@@ -1,6 +1,6 @@
 # Plan: a 60 Hz simulation step that scales to any rate
 
-Status: **stages 0 to 4 are built and pass; stages 5-7 are not started.** Written
+Status: **stages 0 to 5 are built and pass; stages 6 and 7 are not started.** Written
 2026-12-18 from reading the code. Paths are relative to `zero_rom/zero2np/src/`.
 
 This revisits "Option 1" in `SKILL.md` Part 5, which was rejected because it
@@ -372,28 +372,59 @@ without a shadow both its neighbours had. A kind that flickers often is a fault.
 **Not checked:** playing it by hand, PAL, a real controller or gyro, battles and
 damage, riding a camera that follows Mayu.
 
-**Still at 30 and why it shows:** ghosts, Mayu, hair, clothes and effects (stages 5
-and 6). Door openings and message boxes are other phases and run whole frames.
+**Still at 30 and why it shows:** effects (stage 6). Door openings and message boxes are other phases and run whole frames.
 With frame smoothing on as well, those 30 Hz things move in one tick and stand in
 the next.
 
-### 5. Ghosts, sister, cloth
+### 5. Ghosts, sister, cloth -- built
 
-- Split `EnemyWrkOne()`: movement, pose and effect anchors per tick; the script
-  interpreters (`EneAlgCtrl()`, `EneBlinkCtrl()`), damage, recovery and timers
-  discrete. Some opcodes move the ghost themselves (`enemy_act.c:933`, `:1136`,
-  `:2463`, `:3154`, `:3358`) and need converting one by one.
-- **Try stage 4's way first**: forecast a frame ahead, blend the bones, put it
-  back. A ghost's script cannot be run ahead (it starts sounds, attacks and
-  loads), but its pose for the next frame can, and its place is known.
-- **Do not reuse `ew->reso` as the step.** The script resets it to 1 and uses
-  it for slow motion. Multiply by `StepDelta()` beside it.
-- Ropes and cloth stay on their original step, since stiffness depends on step
-  size. Between whole OFs, blend the last two results relative to the bone they
-  hang from. The 60-unit / 0.3-radian teleport test stays valid that way.
+Stage 4's way carried over: pose the next frame, draw part of the way there, put
+it back. State at 60 Hz is still bit for bit the state at 30. `MioPan_ForecastRun()`
+now takes everybody.
 
-**Done when** the same fight replay gives the same attacks and damage at each
-rate, and ghost paths agree within a small tolerance.
+- **One pair of calls does the blending** for any `ANI_CTRL`:
+  `MioPan_ForecastKeepPose()` remembers the pose a model is in,
+  `MioPan_ForecastBlendPose()` goes part of the way to the one it has been given
+  since: bones, and the vertices posing writes (`motListVertices()`). Those are in
+  the space of the bone they hang from, so they go with the body.
+- **Cloth and hair.** Cloth is a simulation and stays on whole steps; two
+  results are blended. The sisters' hair is not cloth but a morph driven by a
+  spring (`mimSetVertex()`), handled the same way. Their default costumes have no
+  cloth; most ghosts do.
+- **Mayu** is posed after her step, so `SisterForecastMove()` runs her own code
+  ahead: following, waiting, being pushed aside. Damage, doors and her behaviour
+  script are left out and she goes on as she was. It runs before the camera
+  because she can push Mio back out of her. What she looks at is taken to move on
+  as it did, since the next target is not complete at that point.
+- **Ghosts** are posed by the code that draws them. `EnemyForecastMove()` takes
+  the rule's step (`EneMoveCtrl()`), and `EnemyDrawOne()` poses twice: as the last
+  frame did, then a frame on. Scripts are never run ahead. They mostly place a
+  ghost rather than move it, but can glide one (`EJobB19()`), which is read off
+  what the ghost did beyond its step: the same twice running goes on.
+- **Flying creatures** the same, with `FlyMove()`.
+- Ghosts sharing a model are posed one after another, so the state is held around
+  the step ahead (`motHoldState()`).
+- Sounds and rumble are refused while forecasting.
+
+**Checks**, on the 11 recordings and two new ones of 12,000 frames
+(`tools/replay/scripts/fight.txt`, chapters 3 and 8 counted from 0), plus six
+kinds of ghost put in front of her with a temporary hook, in the open and through
+the viewfinder:
+
+| | |
+|---|---|
+| State at 30 and 60 Hz against the recordings | every column equal |
+| Random rate switches, and the first- and third-person views | equal, but for the "ghost hidden" bit (stage 4) |
+| The six ghosts' fights, 30 against 60 | equal, but for the same bit |
+| Where the drawn tick sits between its neighbours (0.5 is even): ghosts, weapons, flying creatures, Mayu's body, hair and cloth | median 0.500, 5th-95th percentile 0.49-0.55 |
+| Mayu's head and hand while she watches Mio walk | median 0.500, 0.41-0.54 |
+| Work a tick, RelWithDebInfo: with Mayu / with three ghosts | 5.2 / 5.9 ms mean, 7.3 / 10.2 ms p99, of 16.7 |
+
+Uneven for a tick or two, by design: a scripted glide starting or stopping, and a
+ghost whose script changes its animation or puts it somewhere else.
+
+**Not checked:** playing it by hand, PAL, the costumes with skirts, and grabs seen
+up close (the damage phase itself runs whole frames).
 
 ### 6. Effects, then the other phases
 

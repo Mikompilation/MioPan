@@ -1768,6 +1768,11 @@ void PlyrVibCtrlBig(u_char pow, u_char time)                            /* 3191 
 {
     static u_char mpow;                     /* sdata 3f39e4 */
 
+    if (MioPan_Forecasting() != 0)
+    {
+        return;     /* PORT */
+    }
+
     if (time != 0 && plyr_wrk.vib_time_bg < time)                       /* 3194 */
     {
         plyr_wrk.vib_time_bg = time;                                    /* 3195 */

@@ -16,7 +16,7 @@ import sys
 
 # Written afresh by everything drawn, or the host's own: not the game's state.
 SCRATCH = [
-    r"^\(anonymous namespace\)::", r"^guard variable", r"^SDL_", r"^s_forecast_",  # the port's own
+    r"^\(anonymous namespace\)::", r"^guard variable", r"^SDL_", r"^(ene|fly)_forecast", r"^mot_held",  # the port's own
     r"^s_(field|vblank)_", r"^g_(sceScratchpad|gs_frame_metrics)",
     # packets being built, and the registers they are built for
     r"^draw_env_", r"^s_(fallbackPacketBuffer|DefaultPacketBuffer|pPacketCurrent)",

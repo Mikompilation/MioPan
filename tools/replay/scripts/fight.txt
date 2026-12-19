@@ -1,0 +1,115 @@
+# Wander, then take turns between walking about and shooting through the
+# camera: started in chapter 8 (counted from 0), ghosts attack from 5500.
+
+boot  30    100000  cross tap=40
+boot  50    100000  left tap=40
+boot  60    100000  start tap=90
+
+# Straight runs in changing directions find doors; circles get round corners.
+play  30    300     lx=127 ly=0 square
+play  300   600     lx=255 ly=127 square
+play  600   900     square turn=200
+play  900   1200    lx=127 ly=255 square
+play  1200  1500    lx=0 ly=127 square
+play  1500  1900    square turn=240
+
+# The camera: raise, sweep round, shoot, lower.
+play  1920  1924    circle
+play  1940  2500    lx=215 ly=127
+play  1950  2500    r1 tap=45
+play  2520  2524    circle
+
+play  2550  2900    lx=40 ly=40 square
+play  2900  3300    lx=215 ly=215 square
+play  3300  3900    square turn=300
+play  3900  4300    lx=215 ly=40 square
+play  4300  4700    lx=40 ly=215 square
+
+
+# Walk, raise the camera, sweep and shoot, lower it, over and over.
+play  4700  4960    lx=40 ly=215 square
+play  4980  4984    circle
+play  5000  5340    lx=215 ly=127
+play  5010  5340    r1 tap=40
+play  5025  5340    cross tap=40
+play  5360  5364    circle
+play  5390  5650    lx=215 ly=40 square
+play  5670  5674    circle
+play  5690  6030    lx=40 ly=127
+play  5700  6030    r1 tap=40
+play  5715  6030    cross tap=40
+play  6050  6054    circle
+play  6080  6340    turn=200 square
+play  6360  6364    circle
+play  6380  6720    lx=215 ly=100
+play  6390  6720    r1 tap=40
+play  6405  6720    cross tap=40
+play  6740  6744    circle
+play  6770  7030    lx=127 ly=255 square
+play  7050  7054    circle
+play  7070  7410    lx=40 ly=150
+play  7080  7410    r1 tap=40
+play  7095  7410    cross tap=40
+play  7430  7434    circle
+play  7460  7720    lx=40 ly=215 square
+play  7740  7744    circle
+play  7760  8100    lx=215 ly=127
+play  7770  8100    r1 tap=40
+play  7785  8100    cross tap=40
+play  8120  8124    circle
+play  8150  8410    lx=215 ly=40 square
+play  8430  8434    circle
+play  8450  8790    lx=40 ly=127
+play  8460  8790    r1 tap=40
+play  8475  8790    cross tap=40
+play  8810  8814    circle
+play  8840  9100    turn=200 square
+play  9120  9124    circle
+play  9140  9480    lx=215 ly=100
+play  9150  9480    r1 tap=40
+play  9165  9480    cross tap=40
+play  9500  9504    circle
+play  9530  9790    lx=127 ly=255 square
+play  9810  9814    circle
+play  9830  10170   lx=40 ly=150
+play  9840  10170   r1 tap=40
+play  9855  10170   cross tap=40
+play  10190 10194   circle
+play  10220 10480   lx=40 ly=215 square
+play  10500 10504   circle
+play  10520 10860   lx=215 ly=127
+play  10530 10860   r1 tap=40
+play  10545 10860   cross tap=40
+play  10880 10884   circle
+play  10910 11170   lx=215 ly=40 square
+play  11190 11194   circle
+play  11210 11550   lx=40 ly=127
+play  11220 11550   r1 tap=40
+play  11235 11550   cross tap=40
+play  11570 11574   circle
+play  11600 11860   turn=200 square
+play  11880 11884   circle
+play  11900 12240   lx=215 ly=100
+play  11910 12240   r1 tap=40
+play  11925 12240   cross tap=40
+play  12260 12264   circle
+play  12290 12550   lx=127 ly=255 square
+play  12570 12574   circle
+play  12590 12930   lx=40 ly=150
+play  12600 12930   r1 tap=40
+play  12615 12930   cross tap=40
+play  12950 12954   circle
+play  12980 13240   lx=40 ly=215 square
+play  13260 13264   circle
+play  13280 13620   lx=215 ly=127
+play  13290 13620   r1 tap=40
+play  13305 13620   cross tap=40
+play  13640 13644   circle
+play  13670 13930   lx=215 ly=40 square
+play  13950 13954   circle
+play  13970 14310   lx=40 ly=127
+play  13980 14310   r1 tap=40
+play  13995 14310   cross tap=40
+play  14330 14334   circle
+
+play  0     4700    cross tap=47

@@ -117,6 +117,7 @@ void InitSisterPos(void);
 void InitSisterTrace(void);
 void InitSisterTracePos(void);
 void SisterMain(void);
+void SisterForecastMove(void);          /* PORT: miopan/os/miopan_forecast.h */
 int  SisterGameOver(void);
 
 /* ---- presence / locking ----------------------------------------------- */

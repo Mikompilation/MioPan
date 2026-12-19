@@ -118,6 +118,15 @@ int MioPan_RedrawKeepList(void (*list)(void))
 
 void MioPan_RedrawKeepNow(void *data, unsigned int size)
 {
+    /* Named twice it would be put back to the wrong side of the drawing. */
+    for (size_t i = 0; i < g_listed_count; i++)
+    {
+        if (g_listed[i].data == data)
+        {
+            g_listed[i].size = size > g_listed[i].size ? size : g_listed[i].size;
+            return;
+        }
+    }
     if (g_listed_count == g_listed.size())
     {
         g_listed.emplace_back();

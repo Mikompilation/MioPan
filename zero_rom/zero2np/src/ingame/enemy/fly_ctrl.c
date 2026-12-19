@@ -48,6 +48,8 @@
 #include "../plyr/sister.h"                     /* IsSisWrk / SetSisterAnime   */
 #include "../plyr/unit_ctl.h"                   /* GetTrgtRot / RotLimitChk    */
 #include "../../graphics/graph3d/g3dxVu0.h" /* g3dxVu0CopyVector */
+#include "../../miopan/os/miopan_forecast.h"
+#include "../../miopan/os/miopan_redraw.h"
 
 /* --------------------------------------------------------------------------
  *  Module state
@@ -959,6 +961,80 @@ void FlyRule(void)                                                      /* 930 *
     }                                                                   /* 979 */
 }
 
+/* PORT: as the ghosts' (EnemyForecastMove(), enemy.c). */
+struct FLY_FORECAST
+{
+    float from_pos[4], from_rot[4];
+    float next_pos[4], next_rot[4];
+    int   on;
+};
+static FLY_FORECAST fly_forecast[FLY_WRK_MAX];
+
+void FlyForecastMove(float share)
+{
+    int i;
+    int k;
+
+    for (i = 0; i < FLY_WRK_MAX; i++)
+    {
+        FLY_WRK      *fw = &fly_wrk[i];
+        FLY_FORECAST *fc = &fly_forecast[i];
+
+        fc->on = (fw->sta & FLY_STA_MOVE) != 0;
+        if (fc->on == 0) { continue; }
+
+        g3dxVu0CopyVector(fc->from_pos, fw->adjv);
+        g3dxVu0CopyVector(fc->from_rot, fw->nrot);
+        if (EnemyIsStopped() == 0)
+        {
+            FlyMove(fw);
+        }
+        g3dxVu0CopyVector(fc->next_pos, fw->adjv);
+        g3dxVu0CopyVector(fc->next_rot, fw->nrot);
+
+        for (k = 0; k < 3; k++)
+        {
+            fw->adjv[k] = fc->from_pos[k] + (fc->next_pos[k] - fc->from_pos[k]) * share;
+            fw->nrot[k] = fc->next_rot[k];
+            MioPan_ForecastTurn(&fw->nrot[k], fc->from_rot[k]);
+        }
+    }
+}
+
+int FlyForecastPose(FLY_WRK *fw)
+{
+    const FLY_FORECAST *fc = &fly_forecast[fw - &fly_wrk[0]];
+    float               pos[4];
+    float               rot[4];
+
+    if (MioPan_Redrawing() == 0 || fc->on == 0 || fw->ani_ctrl == nullptr ||
+        fw->ani_ctrl->base_p == nullptr)
+    {
+        return 0;
+    }
+
+    g3dxVu0CopyVector(pos, fw->adjv);
+    g3dxVu0CopyVector(rot, fw->nrot);
+
+    g3dxVu0CopyVector(fw->adjv, fc->from_pos);
+    g3dxVu0CopyVector(fw->nrot, fc->from_rot);
+    flyAnimationProc(fw);
+    MioPan_ForecastKeepPose(MIOPAN_POSE_OTHER, fw->ani_ctrl);
+
+    motHoldState(fw->ani_ctrl);
+    MioPan_ForecastEnter();
+    g3dxVu0CopyVector(fw->adjv, fc->next_pos);
+    g3dxVu0CopyVector(fw->nrot, fc->next_rot);
+    flyAnimationProc(fw);
+    MioPan_ForecastBlendPose(MIOPAN_POSE_OTHER, fw->ani_ctrl, MioPan_ForecastShare());
+    MioPan_ForecastLeave();
+    motPutStateBack();
+
+    g3dxVu0CopyVector(fw->adjv, pos);
+    g3dxVu0CopyVector(fw->nrot, rot);
+    return 1;
+}
+
 /* One directional light aimed straight down the camera's Z axis, everything
  * else off.  The creature's own set is pushed rather than the room's, which is
  * why FLY_WRK carries a whole GRA3DLIGHTDATA. */
@@ -995,3 +1071,6 @@ void SetFlyLight(FLY_WRK *fw)                                           /* 995 *
     gra3dLightEnable(0, 1);                                             /* 1013 */
     gra3dApplyLight();                                                  /* 1014 */
 }
+
+/* PORT: what drawing changes here, saved to draw a frame again. */
+MIOPAN_REDRAWN(fly_wrk);
