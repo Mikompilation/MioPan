@@ -12,6 +12,7 @@
 #include "../../sdk/libpad.h"
 #include "../../miopan/os/miopan_redraw.h" // PORT: MioPan_Redrawing
 #include "../../miopan/os/miopan_step.h"   // PORT: MioPan_StepFrame
+#include "../../miopan/replay/miopan_replay.h" // PORT: MioPan_ReplayActive
 
 #include <mathf.h>
 #include <string.h>
@@ -184,6 +185,38 @@ static PAD_STRUCT pad_at_frame[2];  /* as the last whole frame left it       */
 static u_short    pad_pressed[2];   /* down at any tick since                */
 static u_char     pad_between[2];   /* a tick has been taken since           */
 
+/* How much of the frame had passed when the shutter was pressed, 1 if it was not.
+ * The shot is taken when the frame completes, where it was aimed when the button
+ * went down: what the player turns in the rest of the frame is not its business.
+ * A replay's buttons are down for the whole of a frame, so it has no such moment. */
+static float pad_shutter_at = 1.0f;
+
+static void PadNoteShutter(const PAD_STRUCT *psp)
+{
+    static const int shutter[] = {13, 14, 16};      /* see PlyrPhotoChk2() */
+
+    if (psp != &pad[0] || pad_shutter_at < 1.0f || plyr_wrk.cmn_wrk.mode != 6 ||
+        MioPan_ReplayActive() != 0)
+    {
+        return;
+    }
+    for (int n : shutter)
+    {
+        const ptrdiff_t button = paddat[n] - pad[0].cnt;
+
+        if (button >= 0 && button < 16 && (sce_pad[button] & psp->now) != 0 &&
+            pad_at_frame[0].cnt[button] == 0)
+        {
+            pad_shutter_at = MioPan_StepProgress();
+        }
+    }
+}
+
+float PadShutterShare(float share)
+{
+    return share < pad_shutter_at ? share : pad_shutter_at;
+}
+
 static int PadReadBetweenFrames(PAD_STRUCT *psp, int p_id)
 {
     u_char r_data[32];
@@ -194,6 +227,7 @@ static int PadReadBetweenFrames(PAD_STRUCT *psp, int p_id)
         pad_at_frame[p_id] = *psp;
         pad_pressed[p_id]  = 0;
         pad_between[p_id]  = 1;
+        pad_shutter_at     = p_id == 0 ? 1.0f : pad_shutter_at;
     }
 
     psp->one = 0;
@@ -208,6 +242,7 @@ static int PadReadBetweenFrames(PAD_STRUCT *psp, int p_id)
 
     psp->now = 0xffff ^ ((u_short)((r_data[2] << 8) | r_data[3]));
     pad_pressed[p_id] |= psp->now;
+    PadNoteShutter(psp);
 
     for (i = 0; i < 16; i++)
     {
@@ -238,6 +273,7 @@ static u_short PadResumeFrame(PAD_STRUCT *psp, int p_id)
 
     if (pad_between[p_id] == 0)
     {
+        pad_shutter_at = p_id == 0 ? 1.0f : pad_shutter_at;
         return 0;
     }
     pad_between[p_id] = 0;

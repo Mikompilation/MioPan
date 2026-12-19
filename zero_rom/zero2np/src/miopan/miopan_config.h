@@ -44,7 +44,7 @@ typedef struct MioPan_ConfigRenderer
     int   interpolate_presents;
     int   interpolate_geometry; /* blend the world too, not just the camera */
     int   smoothing_mode;    /* MIOPAN_SMOOTHING_*: field-rate or display-rate */
-    int   simulation_ticks;  /* ticks an original frame, where play can: 1 or 2 */
+    int   simulation_ticks;  /* ticks an original frame, where play can: see MioPan_StepSetDivisions() */
 
     /* Output transform.  See the block comment above
      * MioPan_RendererSetHdrMode() in rendering/miopan_renderer.h. */

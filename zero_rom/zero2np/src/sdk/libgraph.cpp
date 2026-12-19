@@ -10,6 +10,7 @@
 #include "../miopan/os/miopan_pacing.h"  // host field signal
 
 #include <atomic>
+#include <cmath>
 #include <stdint.h>
 #include <string.h>
 
@@ -39,7 +40,9 @@ extern "C" unsigned long long MioPan_PacingFieldPeriodNs(void)
 struct VblankLimiter
 {
     uint64_t frequency;
-    uint64_t next_counter;
+    uint64_t next_counter;  /* the last field's end                        */
+    double into_field;      /* how far past it the last beat was, of a field */
+    uint64_t field_ticks;   /* how long this field is; 0 before it is known  */
 };
 
 static VblankLimiter s_vblank_thread_limiter;
@@ -66,7 +69,9 @@ static unsigned int VblankPeriodMs(void)
     return (unsigned int)(period_ns / 1000000ull);
 }
 
-static void WaitForVblank(VblankLimiter *limiter)
+/* Waits for the next of `beats` in a field, one for the field itself.  True when
+ * that ends the field. */
+static bool WaitForVblank(VblankLimiter *limiter, int beats)
 {
     uint64_t now;
     uint64_t frame_ticks;
@@ -76,7 +81,7 @@ static void WaitForVblank(VblankLimiter *limiter)
     if (limiter == 0)
     {
         MioPan_Sleep(VblankPeriodMs());
-        return;
+        return true;
     }
 
     if (limiter->frequency == 0)
@@ -88,17 +93,31 @@ static void WaitForVblank(VblankLimiter *limiter)
     if (limiter->frequency == 0)
     {
         MioPan_Sleep(VblankPeriodMs());
-        return;
+        return true;
     }
 
     /* Re-read every field: ChangeVideoMode() may have switched standards since
      * the last one, and the catch-up clamp at the bottom absorbs the single
      * mistimed field that costs. */
-    frame_ticks = SecondsToCounterTicks(
-        limiter,
-        (double)s_vblank_period_ns.load(std::memory_order_relaxed) / 1.0e9);
+    if (limiter->field_ticks == 0)
+    {
+        limiter->field_ticks = SecondsToCounterTicks(
+            limiter,
+            (double)s_vblank_period_ns.load(std::memory_order_relaxed) / 1.0e9);
+        if (limiter == &s_vblank_thread_limiter)
+        {
+            limiter->field_ticks = MioPan_PacingFieldTicks(
+                limiter->next_counter, limiter->field_ticks, limiter->frequency);
+        }
+    }
+    frame_ticks = limiter->field_ticks;
     spin_ticks = SecondsToCounterTicks(limiter, 0.0005);
-    target_counter = limiter->next_counter + frame_ticks;
+
+    /* The next multiple of a beat, whatever the beats were until now. */
+    const double next = (std::floor(limiter->into_field * beats + 1e-3) + 1.0) / beats;
+    const bool ends = beats <= 1 || next > 0.999;
+    target_counter = limiter->next_counter +
+                     (ends ? frame_ticks : (uint64_t)((double)frame_ticks * next));
 
     for (;;)
     {
@@ -130,12 +149,20 @@ static void WaitForVblank(VblankLimiter *limiter)
         }
     }
 
+    if (!ends)
+    {
+        limiter->into_field = next;
+        return false;
+    }
+    limiter->into_field = 0.0;
+    limiter->field_ticks = 0;
     limiter->next_counter = target_counter;
     now = MioPan_GetPerformanceCounter();
     if (now > limiter->next_counter + frame_ticks)
     {
         limiter->next_counter = now;
     }
+    return true;
 }
 
 static void VblankThreadMain(void *data)
@@ -158,15 +185,26 @@ static void VblankThreadMain(void *data)
                 MioPan_Sleep(5);
             }
             s_vblank_thread_limiter.next_counter = MioPan_GetPerformanceCounter();
+            s_vblank_thread_limiter.into_field = 0.0;
         }
 
-        WaitForVblank(&s_vblank_thread_limiter);
+        const bool field = WaitForVblank(&s_vblank_thread_limiter, MioPan_PacingGetBeats());
 
         /* The host's own copy of the field edge.  The game's semaphore is
          * posted by the callback below; this one is never drained by vfunc(),
          * so the renderer can pace against it without spending the game's
          * fields.  See miopan_pacing.h. */
-        MioPan_PacingSignalField(s_vblank_thread_limiter.next_counter);
+        if (field)
+        {
+            MioPan_PacingSignalField(s_vblank_thread_limiter.next_counter);
+        }
+        else
+        {
+            MioPan_PacingSignalBeat(
+                s_vblank_thread_limiter.next_counter +
+                (uint64_t)((double)s_vblank_thread_limiter.field_ticks *
+                           s_vblank_thread_limiter.into_field));
+        }
 
         MioPan_MutexLock(s_vblank_mutex);
         callback = s_vblank_callback;
@@ -233,7 +271,7 @@ void sceGsResetPath(void)
 int sceGsSyncV(int mode)
 {
     (void)mode;
-    WaitForVblank(&s_sync_v_limiter);
+    WaitForVblank(&s_sync_v_limiter, 1);
     return 1;
 }
 

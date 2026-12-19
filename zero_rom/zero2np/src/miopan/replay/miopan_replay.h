@@ -61,6 +61,22 @@ int MioPan_ReplayPlaying(void);
 int MioPan_ReplayUnpaced(void);
 
 /*
+ * How a replay's ticks divide the frames up.  Evenly is the rule, however busy
+ * the machine.  MIOPAN_REPLAY_TICKS=live lets them fall as they would in play,
+ * late ones and changes of rate included, and =random makes both up: the game
+ * has to come out the same whatever they do.  With nothing running it is LIVE.
+ */
+enum
+{
+    MIOPAN_REPLAY_TICKS_EVEN,
+    MIOPAN_REPLAY_TICKS_LIVE,
+    MIOPAN_REPLAY_TICKS_RANDOM,
+};
+int MioPan_ReplayTicks(void);
+/* 0 up to but not including `below`, from a generator the game never sees. */
+int MioPan_ReplayDice(int below);
+
+/*
  * Pass a value from outside through the recording.  Recording, it is written
  * down; replaying, it is overwritten with the recorded one; otherwise nothing
  * happens.  Game thread only, and the same calls in the same order every run:

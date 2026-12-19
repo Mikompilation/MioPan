@@ -51,8 +51,11 @@ float        MioPan_StepDecay(float keep);
 /* ---- for the frame loop ------------------------------------------------- */
 
 /* How many ticks to take in an original frame, where the running phase can:
- * 1 is the original rate, 2 is 60 Hz.  MIOPAN_STEP in the environment sets it
- * for one run. */
+ * 1 is the original rate, 2 is 60 Hz, 4 is 120.  Above 2 it is the most there
+ * may be: miopan_rate.h says how many there are.  MIOPAN_STEP_DISPLAY is as many
+ * as the display shows.  MIOPAN_STEP in the environment sets it for one run. */
+#define MIOPAN_STEP_DISPLAY 64
+#define MIOPAN_STEP_BEATS_MAX 8
 void MioPan_StepSetDivisions(int divisions);
 int  MioPan_StepGetDivisions(void);
 
@@ -60,7 +63,8 @@ int  MioPan_StepGetDivisions(void);
  * How many fields the coming tick should wait for.  `native` is what the game
  * asked for, `fine` whether the running phase can take less than that, and
  * `pending` whether a phase change is queued, which has to fall on a whole
- * frame.
+ * frame.  Where a field is divided into beats (miopan_pacing.h) all of these
+ * count beats, and MioPan_StepAdvance() does too.
  */
 int  MioPan_StepPlan(int native, int fine, int pending);
 

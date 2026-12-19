@@ -342,7 +342,7 @@ static void SetFinderRot(PLYR_WRK *pPlyrWrk, MOVE_BOX *pMoveBox)
     {
         rot *= 1.2f;                                                    /* 253 */
     }
-    rot *= MioPan_ForecastShare();                                      /* PORT */
+    rot *= PadShutterShare(MioPan_ForecastShare());                     /* PORT */
 
     if ((FinderAimPadNow() & FC_PAD_LEFT) != 0 || pad_x < 0)            /* 256 */
     {

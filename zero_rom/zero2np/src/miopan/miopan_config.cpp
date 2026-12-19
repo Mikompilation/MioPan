@@ -484,6 +484,10 @@ const EnumName kSmoothingModes[] = {
 const EnumName kSimulationRates[] = {
     {"original", 1},
     {"60hz", 2},
+    {"120hz", 4},
+    {"180hz", 6},
+    {"240hz", 8},
+    {"display", MIOPAN_STEP_DISPLAY},
     {nullptr, 0},
 };
 
@@ -2224,10 +2228,13 @@ int MioPan_ConfigSave(void)
         "interpolate_motion = %d\n"
         "\n"
         "[simulation]\n"
-        "; original | 60hz\n"
-        ";   60hz is experimental: play, doors, messages and cutscenes move\n"
-        ";   60 times a second, with the game's logic as it is at 30.  Menus,\n"
-        ";   puzzles and photographs being developed keep the original rate.\n"
+        "; original | 60hz | 120hz | 180hz | 240hz | display\n"
+        ";   Experimental: play, doors, messages and cutscenes move that many\n"
+        ";   times a second, with the game's logic as it is at 30.  display\n"
+        ";   is as often as the display refreshes.  Above 60 this is the\n"
+        ";   most: a scene too heavy for it runs at the fastest rate that\n"
+        ";   fits.  Menus, puzzles and photographs being developed keep the\n"
+        ";   original rate.\n"
         "rate = %s\n"
         "\n[shadow]\n"
         "; How the projected shadow silhouette is sampled. soft averages a\n"
@@ -2667,7 +2674,14 @@ void MioPan_ConfigCapture(void)
     r->extra_presents = MioPan_RendererGetExtraPresents();
     r->interpolate_presents = MioPan_RendererGetPresentInterpolation();
     r->interpolate_geometry = MioPan_RendererGetGeometryInterpolation();
-    r->simulation_ticks = MioPan_StepGetDivisions() > 1 ? 2 : 1;
+    r->simulation_ticks = 1;
+    for (const EnumName *rate = kSimulationRates; rate->label != nullptr; rate++)
+    {
+        if (rate->value <= MioPan_StepGetDivisions())
+        {
+            r->simulation_ticks = rate->value;
+        }
+    }
     r->hdr_mode = MioPan_RendererGetHdrMode();
     r->hdr_paper_white = MioPan_RendererGetHdrPaperWhite();
     r->hdr_peak = MioPan_RendererGetHdrPeak();

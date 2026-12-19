@@ -1,6 +1,6 @@
 # Plan: a 60 Hz simulation step that scales to any rate
 
-Status: **stages 0 to 6 are built and pass; stage 7 is not started.** Written
+Status: **all stages are built and pass.** Written
 2026-12-18 from reading the code. Paths are relative to `zero_rom/zero2np/src/`.
 
 This revisits "Option 1" in `SKILL.md` Part 5, which was rejected because it
@@ -481,17 +481,61 @@ water, brightness that logic sets, and the sound's listener.
 
 **Not checked:** playing it by hand, PAL, film (PSS) movies beside it, a slow machine.
 
-### 7. Beyond 60
+### 7. Beyond 60 -- built
 
-- Replace the field wait with a tick clock that takes its step from elapsed
-  time, smoothed and locked to the display.
-- Keep simulation rate and display rate separate, with the existing presenter
-  filling the gap. Simulate at the display rate when the work fits, otherwise
-  at a fraction of it: on a 240 Hz display, 120 Hz plus interpolation.
-- When the two rates match, present directly, with no interpolation delay.
-- Give the shutter its fast path, so a photo uses the tick it was pressed on.
+**The clock.** `vfunc()` still waits on the V-blank semaphore, but the V-blank thread
+can divide a field into beats (`MioPan_PacingSetBeats()`) and signal each. A tick takes
+one beat and `miopan_step.cpp` counts beats as it counted fields, so a late tick covers
+more of them. Beats are only there while a phase runs fine. Rates are therefore
+multiples of 60 (50 in PAL): a whole number of ticks to a frame keeps every in-between
+where it belongs. For a display that is no multiple, 144 Hz say, the presenter fills
+the gap, a tick of 8 ms late instead of 33.
 
-**Done when** the randomly varying step passes every earlier comparison.
+**The rate** (`miopan_rate.{h,cpp}`). The setting is the most there may be. What runs is
+the fastest rate that
+
+- the display can show, and shows evenly (240 takes 60, 120 or 240, never 180), and
+- the last 64 in-between and 64 whole ticks would have fitted. It drops at once and
+  rises after 2 s of room to spare; a rise that did not last is tried less and less often.
+
+**In step with the display** (`MioPan_PacingFieldTicks()`, display mode only). Where fields
+and refreshes are multiples to within 0.2%, fields follow the presenter's refresh slots,
+nudged by at most 1%, so that a frame is ready just ahead of a refresh. The presenter then
+shows a tick's first refresh at 1/m and its last at 1 -- with one refresh to a tick, each
+as it is, with no interpolation and no delay. One late hand-off must not move it: following
+the worst one lost the lock for seconds, so it follows what 94% of them need.
+
+**The shutter.** The shot is still taken when the frame completes, which is what keeps it
+the same game, but the finder stops turning where the button went down
+(`PadShutterShare()`); what the mouse or gyro does after is kept for the next frame.
+
+**Testing it.** `replay.py play --ticks-fall random` makes lateness and rate up on every
+tick; `live` lets them fall as in play. `rate_test.cpp` drives the rate chooser. A replay in
+a view the recording was not made in used to take the mouse on the desk for an answer:
+now and then a run went its own way for it.
+
+**Checks** (RelWithDebInfo, Core Ultra 7 155H, 240 Hz display):
+
+| | |
+|---|---|
+| State at 30, 60, 120, 240 Hz and with a random step, 13 recordings | every column equal |
+| Third and first person at 240 Hz, 2 recordings | equal, but for the "ghost hidden" bit |
+| Mio, Mayu, ghosts, camera at each eighth of a frame | where they should be to 0.001 |
+| Rate reached live, setting "as the display" | chapters 4 and 6: 120 Hz for 87% of the time; a light room: 240 |
+| Presents there | 240 a second, half at t = 0.5 and half at 1, in step 92-95% of the time |
+| Work a tick at 120 Hz, display mode | 4.4 ms mean, 7.0 ms p99, of 8.3 |
+
+Chapter 1's particles take 7.5 ms at p90 and go back and forth between 60 and 120. After an
+hour of these tests the laptop took 2.4 times as long over the same scene; the game dropped
+to 60 by itself.
+
+**Not done:** 240 Hz in ordinary rooms. Every in-between draws the frame twice, once for
+where the next one will be; drawing that once a frame and moving it to each tick's camera
+would save most of half. Field mode is not locked to the display, so ticks above 60 can
+slip a refresh now and then.
+
+**Not checked:** playing it by hand, displays other than 240 Hz (144 and 165 only in
+`rate_test.cpp`), VRR, PAL, the shutter's hold with a real mouse or gyro.
 
 ## Risks
 
@@ -500,7 +544,7 @@ water, brightness that logic sets, and the sound's listener.
 | Discrete code that also draws: flicker | Draw-list check, stage 3. Few direct draw calls were found in player, enemy, camera, event and map code (about 18). |
 | Half-converted objects judder: they move on one tick and stand on the next | Expected until stage 6. Keep 60 behind a debug switch until then. |
 | Wall sliding changes with smaller steps. `MapHitCheck()` resolves by pushing out, up to 4 passes, then rewinds. | Settled in stage 4: steps are whole, so it does not. |
-| Photo damage depends on exact timing | Keep judgement discrete until stage 7. |
+| Photo damage depends on exact timing | Judgement stays on whole frames; stage 7 holds the aim where the shutter was pressed. |
 | CPU cost: game work runs twice as often | Release measured ~3.4 ms a tick in one room, so 60 is easy and 240 is marginal. Debug had rooms above 15 ms, which will fall back to 30. |
 | Drift from the ROM reconstruction | Mark each change `PORT:`. A step of 1 stays bit-identical, so ROM comparisons still hold. |
 

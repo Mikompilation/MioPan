@@ -36,4 +36,8 @@ void PadAnalogInit(void);
 void PadAnalogMain(void);
 int  GetPadAnalogRpt(int pad_label);
 
+/* PORT: `share` of the frame, or as much of it as had passed when the shutter was
+ * pressed in this one, if that is less.  A turn of the finder goes no further. */
+float PadShutterShare(float share);
+
 #endif /* _SYSTEM_PAD_PAD_H */

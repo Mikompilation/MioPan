@@ -3082,20 +3082,50 @@ void DrawGraphicsSettingsMenu()
     DrawFrameSmoothingMenu();
     /* A recording or a replay needs the rate it was started with. */
     ImGui::BeginDisabled(MioPan_ReplayActive() != 0);
-    bool sixty = MioPan_StepGetDivisions() > 1;
-    if (ImGui::Checkbox("Run the game at 60 Hz (experimental)", &sixty))
+    static const struct
     {
-        MioPan_StepSetDivisions(sixty ? 2 : 1);
+        const char *name;
+        int         ticks;
+    } kRates[] = {
+        {"30 Hz (original)", 1}, {"60 Hz", 2},  {"120 Hz", 4},
+        {"180 Hz", 6},           {"240 Hz", 8}, {"As the display", MIOPAN_STEP_DISPLAY},
+    };
+    const char *rate_name = kRates[0].name;
+    for (const auto &rate : kRates)
+    {
+        rate_name = rate.ticks <= MioPan_StepGetDivisions() ? rate.name : rate_name;
+    }
+    ImGui::SetNextItemWidth(Px(180.0f));
+    if (ImGui::BeginCombo("Game rate (experimental)", rate_name))
+    {
+        for (const auto &rate : kRates)
+        {
+            if (ImGui::Selectable(rate.name, rate.name == rate_name))
+            {
+                MioPan_StepSetDivisions(rate.ticks);
+            }
+        }
+        ImGui::EndCombo();
     }
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     {
         ImGui::SetTooltip(
-            "Play, doors, messages and cutscenes move 60 times a second,\n"
-            "and aiming answers sooner.  The game itself runs exactly as it\n"
-            "does at 30.  Menus, puzzles, photographs being developed and\n"
-            "Mission Mode's own screens stay at 30; so do hanging cloth and\n"
-            "flowing water.  It takes two to three times the processor time.");
+            "Play, doors, messages and cutscenes move this many times a\n"
+            "second, and aiming answers sooner.  The game itself runs exactly\n"
+            "as it does at 30.  Above 60 this is the most: a heavy scene runs\n"
+            "at the fastest rate that fits, and never faster than the display\n"
+            "unless vsync is off.  Menus, puzzles, photographs being developed\n"
+            "and Mission Mode's own screens stay at 30; so do hanging cloth\n"
+            "and flowing water.");
+    }
+    if (MioPan_StepGetDivisions() > 2)
+    {
+        ImGui::TextDisabled("  running at %.0f Hz%s",
+                            (MioPan_StepDelta() < 1.0f ? MioPan_PacingGetBeats() : 0.5) *
+                                1.0e9 / (double)MioPan_PacingFieldPeriodNs(),
+                            MioPan_PacingDisplayLocked() != 0
+                                ? ", in step with the display" : "");
     }
     ImGui::Separator();
 

@@ -205,6 +205,7 @@ void MioPan_RedrawBegin(int may_redraw)
     {
         Block &block = g_listed[i];
         block.saved_from = nullptr;
+        block.drawn.clear();
         for (size_t k = 0; k < before; k++)
         {
             Block &old = g_listed_before[k];

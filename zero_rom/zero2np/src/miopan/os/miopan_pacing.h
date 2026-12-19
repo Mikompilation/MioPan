@@ -61,7 +61,24 @@ void MioPan_PacingSignalField(unsigned long long scheduled_counter);
 void MioPan_PacingWaitField(void);
 
 /*
- * The scheduled counter of the most recent field, or 0 before the first.
+ * The game's clock, finer than a field.
+ *
+ * A tick that covers less than a field (miopan_step.h) needs something to wait
+ * for.  While this is above 1 the V-blank thread divides every field into that
+ * many beats and signals the game's semaphore on each, so vfunc() waits for
+ * beats exactly as it waits for fields.  A field still ends where it would have,
+ * and MioPan_PacingSignalField()'s semaphore still counts fields only.
+ *
+ * Set by the game thread, taken up by the V-blank thread at its next beat.
+ */
+void MioPan_PacingSetBeats(int per_field);
+int  MioPan_PacingGetBeats(void);
+
+/* A beat that is not the end of a field: the counter it was scheduled for. */
+void MioPan_PacingSignalBeat(unsigned long long scheduled_counter);
+
+/*
+ * The scheduled counter of the most recent field or beat, or 0 before the first.
  *
  * vfunc() always ends on a WaitSema() for a fresh field, so read right after
  * it -- at the top of MioPan_RendererEndFrame() -- this is the moment the
@@ -70,6 +87,32 @@ void MioPan_PacingWaitField(void);
  * against it.
  */
 unsigned long long MioPan_PacingLastFieldCounter(void);
+
+/*
+ * Keeping time with the display.
+ *
+ * Fields come from the host's clock and refreshes from the monitor's.  Where one
+ * is a multiple of the other but for a fraction of a percent (59.94 against 60),
+ * the fields are paced by the refreshes instead, and placed so that a tick's
+ * frame is ready `lead` ahead of a refresh, every time.  Nothing then drifts in
+ * and out of step, and a tick can be shown on the refresh it was made for.
+ *
+ * The presenter says when it got its image for a refresh (`slot`), all in
+ * performance-counter ticks; a few missing and the host's clock is back in
+ * charge.
+ */
+void MioPan_PacingNoteDisplay(unsigned long long slot, unsigned long long refresh,
+                              unsigned long long lead);
+void MioPan_PacingForgetDisplay(void);
+int  MioPan_PacingDisplayLocked(void);
+/* ... and whether it can be: the rates are near enough multiples. */
+int  MioPan_PacingDisplayMatches(void);
+
+/* For the V-blank thread: how long the field that starts at `start` lasts, which
+ * by the host's clock would be `nominal`. */
+unsigned long long MioPan_PacingFieldTicks(unsigned long long start,
+                                           unsigned long long nominal,
+                                           unsigned long long frequency);
 
 /* The CRTC field period in nanoseconds: 1/60 s, or 1/50 s once the game has
  * reset the GS for PAL.  Defined in sdk/libgraph.cpp, which owns the clock. */

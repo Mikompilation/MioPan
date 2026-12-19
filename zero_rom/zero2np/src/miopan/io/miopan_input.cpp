@@ -7,6 +7,7 @@
 #include "../os/miopan_step.h"
 #include "../replay/miopan_replay.h"
 #include "../../ingame/photo/finder_mouse.h"
+#include "../../system/pad/pad.h"
 
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gamepad.h>
@@ -435,6 +436,13 @@ static bool LookStartsOver(bool *taken)
     return over;
 }
 
+// The shutter has gone down in this frame, and the shot goes where it was aimed
+// then.  What is turned after is kept for the next one.
+static bool LookWaits(void)
+{
+    return MioPan_StepStartsFrame() == 0 && PadShutterShare(1.0f) < 1.0f;
+}
+
 // Once per pad update, after AdvanceMouse() has rolled the request window:
 // hand over the turn gathered while the previous update was aiming.
 static void AdvanceGyro(void)
@@ -443,6 +451,10 @@ static void AdvanceGyro(void)
     {
         s_gyro_look_yaw = 0.0f;
         s_gyro_look_pitch = 0.0f;
+    }
+    if (LookWaits())
+    {
+        return;
     }
     if (s_look_request_prev != 0)
     {
@@ -913,18 +925,17 @@ static void AdvanceMouse(void)
         s_look_x = 0.0f;
         s_look_y = 0.0f;
     }
-    if (s_captured != 0)
+    if (s_captured != 0 && LookWaits())
     {
-        s_look_x += s_motion_x;
-        s_look_y += s_motion_y;
+        // It stays in s_motion_x and s_motion_y.
     }
     else
     {
-        s_look_x = 0.0f;
-        s_look_y = 0.0f;
+        s_look_x = s_captured != 0 ? s_look_x + s_motion_x : 0.0f;
+        s_look_y = s_captured != 0 ? s_look_y + s_motion_y : 0.0f;
+        s_motion_x = 0.0f;
+        s_motion_y = 0.0f;
     }
-    s_motion_x = 0.0f;
-    s_motion_y = 0.0f;
 
     // A click too short for any read in the frame is kept for the one that
     // completes it, and what follows counts by the frame: requests, which may

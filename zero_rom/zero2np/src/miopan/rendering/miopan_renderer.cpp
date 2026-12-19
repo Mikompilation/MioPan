@@ -14662,6 +14662,8 @@ float g_packet_uploaded_t = 1.0f;
 /* The packet's last present was at its own t = 1 and nothing newer has come:
  * presenting again would only draw the same picture. */
 bool g_packet_shown_at_end;
+/* How many refreshes it is shown for, if that is a whole number. */
+int g_packet_refreshes;
 /* The packet's own camera, held aside: reprojection overwrites the live one. */
 float g_packet_true_view[16];
 float g_packet_true_projection[16];
@@ -17027,20 +17029,39 @@ void AdoptPacket(uint64_t slot)
     const double handoff = best->handoff_counter > best->field_counter
         ? (double)(best->handoff_counter - best->field_counter) : 0.0;
     const double margin = (double)MsToCounterTicks(0.5);
-    const double ceiling = (double)MsToCounterTicks(10.0);
+    /* Nor past half a tick: what waits longer fills the slots. */
+    const double ceiling = std::min((double)MsToCounterTicks(10.0),
+                                    0.5 * (double)best->period);
     if (handoff > g_handoff_budget_ticks)
     {
         g_presenter_counters.late.fetch_add(1, std::memory_order_relaxed);
     }
+    static double handoffs[64];
+    static unsigned int handoffs_seen;
+    handoffs[handoffs_seen++ % 64u] = handoff;
+
     const double wanted = std::min(handoff + margin, ceiling);
-    if (wanted > g_handoff_budget_ticks)
+    if (MioPan_PacingDisplayMatches() != 0 && handoffs_seen >= 64u)
+    {
+        /* Fields that keep time with the display are placed by this, so one
+         * late hand-off must not move it: that costs the refresh it missed, and
+         * following it would cost being in step for seconds.  What most of them
+         * need is what it goes to, and gently. */
+        double sorted[64];
+        std::copy(std::begin(handoffs), std::end(handoffs), sorted);
+        std::nth_element(sorted, sorted + 60, sorted + 64);
+        const double most = 0.01 * (double)best->period;
+        const double change = std::min(sorted[60] + margin, ceiling) - g_handoff_budget_ticks;
+        g_handoff_budget_ticks += std::max(-most, std::min(most, change));
+    }
+    else if (wanted > g_handoff_budget_ticks)
     {
         g_handoff_budget_ticks = wanted;
     }
     else
     {
         g_handoff_budget_ticks = std::max(
-            wanted, g_handoff_budget_ticks - (double)MsToCounterTicks(0.05));
+            wanted, g_handoff_budget_ticks - 0.0015 * (double)best->period);
     }
     g_presenter_counters.budget_ticks.store((uint64_t)g_handoff_budget_ticks,
                                             std::memory_order_relaxed);
@@ -17062,6 +17083,21 @@ void ReturnCurrentPacket()
     g_frame_ui = nullptr;
     g_frame_rml = nullptr;
     g_frame_active = false;
+}
+
+/* How far past opening a packet's window the display's refresh is aimed, so that
+ * the clocks' own jitter does not put it on the wrong side. */
+double LockGuardTicks(uint64_t refresh)
+{
+    return std::min((double)MsToCounterTicks(0.8), 0.2 * (double)refresh);
+}
+
+/* The refreshes a packet is shown for, or 0 if that is not a whole number. */
+int PacketRefreshes(const FramePacket &packet, uint64_t refresh)
+{
+    const double refreshes = refresh != 0 ? (double)packet.period / (double)refresh : 0.0;
+    const double nearest = std::floor(refreshes + 0.5);
+    return nearest >= 1.0 && std::fabs(refreshes - nearest) < 0.05 * nearest ? (int)nearest : 0;
 }
 
 /* Black, for an image acquired with no frame to put in it. */
@@ -17102,7 +17138,12 @@ void PresenterStep()
     const bool have_frame = g_current_packet != nullptr;
     const bool newer = NewerPacketPublishedLocked();
     SDL_UnlockMutex(g_packet_lock);
-    if (!newer && (!have_frame || g_packet_shown_at_end))
+    /* In step with the display it goes on regardless: what it keeps time by is
+     * the images coming free, and they only do at every refresh if every one is
+     * used. */
+    const bool in_step = MioPan_PacingDisplayLocked() != 0 && have_frame &&
+                         g_packet_refreshes > 0;
+    if (!newer && (!have_frame || (g_packet_shown_at_end && !in_step)))
     {
         SDL_DelayNS(500000);
         return;
@@ -17195,9 +17236,21 @@ void PresenterStep()
         return;
     }
 
-    const double raw_t =
+    MioPan_PacingNoteDisplay(slot, period,
+                             (uint64_t)(g_handoff_budget_ticks + LockGuardTicks(period)));
+    double raw_t =
         ((double)slot - (double)packet->field_counter - g_handoff_budget_ticks) /
         (double)packet->period;
+    /* In step with the display a tick is a whole number of refreshes and its
+     * frame is ready just ahead of the first.  That one then shows the first
+     * part of the way and the last all of it: nothing waits for a later tick, and
+     * where each tick has a refresh to itself each is shown as it is. */
+    g_packet_refreshes = PacketRefreshes(*packet, period);
+    if (g_packet_refreshes > 0 && MioPan_PacingDisplayLocked() != 0)
+    {
+        const double refresh = (double)period / (double)packet->period;
+        raw_t = std::floor((raw_t + refresh) * g_packet_refreshes + 0.25) / g_packet_refreshes;
+    }
     const float t = raw_t <= 0.0 ? 0.0f : (raw_t >= 1.0 ? 1.0f : (float)raw_t);
 
     if (packet->interpolate)
@@ -17389,6 +17442,7 @@ void StopPresenter()
     g_presenter_stop.store(true, std::memory_order_release);
     SDL_WaitThread(g_presenter_thread, nullptr);
     g_presenter_thread = nullptr;
+    MioPan_PacingForgetDisplay();
     FlushDeferredTextureReleases(true);
     g_display_mode_active = false;
     ReleasePacketSlots();
@@ -17426,7 +17480,7 @@ void UpdateDisplayRefresh(bool force)
     if (ticks != g_display_refresh_ticks.load(std::memory_order_relaxed))
     {
         g_display_refresh_ticks.store(ticks, std::memory_order_relaxed);
-        SDL_Log("MioPan: display-rate presentation at %.3f Hz", hz);
+        SDL_Log("MioPan: the display refreshes at %.3f Hz", hz);
     }
 }
 
@@ -17494,9 +17548,9 @@ void ApplySmoothingMode()
     {
         StopPresenter();
     }
+    UpdateDisplayRefresh(false);
     if (g_display_mode_active)
     {
-        UpdateDisplayRefresh(false);
         FlushDeferredTextureReleases(false);
     }
 }
@@ -19023,6 +19077,16 @@ void MioPan_RendererSetSmoothingMode(int mode)
 int MioPan_RendererGetSmoothingMode(void)
 {
     return g_smoothing_mode;
+}
+
+double MioPan_RendererPresentLimit(int always)
+{
+    const uint64_t period = g_display_refresh_ticks.load(std::memory_order_relaxed);
+    if (always == 0 && !g_display_mode_active && g_vsync_mode != MIOPAN_VSYNC_ON)
+    {
+        return 0.0;
+    }
+    return period != 0 ? (double)SDL_GetPerformanceFrequency() / (double)period : 0.0;
 }
 
 void MioPan_RendererGetDisplayPresentStats(MioPanDisplayPresentStats *out)

@@ -52,6 +52,8 @@
 #include "../../miopan/miopan_profiler.h"
 #include "../../miopan/os/miopan_pacing.h" // host V-blank wait override (measurement harness)
 #include "../../miopan/os/miopan_step.h"          // MioPan_StepPlan / StepAdvance
+#include "../../miopan/os/miopan_rate.h"          // MioPan_RateBeats / RateWorked
+#include "../../miopan/os/miopan_time.h"          // MioPan_GetPerformanceFrequency
 #include "../../miopan/replay/miopan_replay.h"   // MioPan_ReplayActive / Unpaced
 #include "../../miopan/rendering/miopan_renderer.h"
 #include "../../graphics/graph3d/gra3d.h" // gra3dPublishFlashlight
@@ -9775,8 +9777,38 @@ void GetNowClock(sceCdCLOCK *nc)
 // configured number of V-blanks, advance the frame counter, swap the double
 // buffer and re-arm the PCRTC for the new frame.
 
+/* PORT: how many beats to divide the coming tick's fields into, for ticks shorter
+ * than a field (miopan_rate.h).  `busy` is what the one now ending worked for. */
+static int vfunc_beats(int fine, double busy)
+{
+    const int asked = MioPan_StepGetDivisions();
+    MioPan_RateWish wish;
+
+    if (fine == 0 || asked <= SYSTEM_VBLANK_WAIT_NUM || MioPan_GetVBlankWaitOverride() != 0)
+    {
+        return 1;
+    }
+
+    wish.most = asked / SYSTEM_VBLANK_WAIT_NUM;
+    wish.most = wish.most > MIOPAN_STEP_BEATS_MAX ? MIOPAN_STEP_BEATS_MAX : wish.most;
+    if (MioPan_ReplayTicks() != MIOPAN_REPLAY_TICKS_LIVE)
+    {
+        return MioPan_ReplayTicks() == MIOPAN_REPLAY_TICKS_EVEN
+                   ? wish.most : 1 + MioPan_ReplayDice(wish.most);
+    }
+    wish.field_hz = 1.0e9 / (double)MioPan_PacingFieldPeriodNs();
+    wish.display_hz = MioPan_RendererPresentLimit(asked == MIOPAN_STEP_DISPLAY);
+    if (busy > 0.0)
+    {
+        MioPan_RateWorked(busy, MioPan_StepFrame());
+    }
+    return MioPan_RateBeats(&wish);
+}
+
 static void vfunc(void)
 {
+    static uint64_t last_wait_end;      /* PORT: when this tick's work began */
+    static int      last_beats = 1;     /* PORT: what the semaphore counts   */
     int i;
     int remain;
     int count;
@@ -9793,8 +9825,12 @@ static void vfunc(void)
      * because movie.c rewrites the game's value every frame of a movie. */
     /* PORT: and where the running phase can take less than an original frame
      * at a time, the wait is for its share of the fields (miopan_step.h). */
-    const int fields = MioPan_StepPlan(SYSTEM_VBLANK_WAIT_NUM, GPhaseRunsFine(),
-                                       GPhaseIsSettled() == 0);
+    const int      fine  = GPhaseRunsFine();
+    const uint64_t spent = last_wait_end != 0 ? MioPan_ProfilerNow() - last_wait_end : 0;
+    const int      beats = vfunc_beats(fine, (double)spent / (double)MioPan_GetPerformanceFrequency());
+    const int      fields = MioPan_StepPlan(SYSTEM_VBLANK_WAIT_NUM * beats, fine,
+                                            GPhaseIsSettled() == 0);
+    MioPan_PacingSetBeats(beats);
     wait_num = MioPan_ResolveVBlankWait(fields);
     count = 0;
     wait_calls = 0;
@@ -9805,6 +9841,8 @@ static void vfunc(void)
     {
         count++;
     }
+    count = count * beats / last_beats;         /* PORT */
+    last_beats = beats;
 
     /* PORT: a replay asked to run flat out (miopan/replay/) waits for nothing;
      * the tick is the same tick however long it takes. */
@@ -9827,14 +9865,26 @@ static void vfunc(void)
     {
         WaitSema(vblank_sema);
     }
-    wait_ticks += MioPan_ProfilerNow() - wait_start;
+    last_wait_end = MioPan_ProfilerNow();
+    wait_ticks += last_wait_end - wait_start;
     wait_calls++;
 
     MioPan_ProfilerRecordVblankPacing(wait_ticks, count, wait_calls, wait_num);
 
     /* A field missed goes into the next tick -- except in a replay, where how
      * busy this machine is must not show. */
-    MioPan_StepAdvance(MioPan_ReplayActive() != 0 ? fields : count + wait_calls);
+    switch (MioPan_ReplayTicks())
+    {
+    case MIOPAN_REPLAY_TICKS_LIVE:
+        MioPan_StepAdvance(count + wait_calls);
+        break;
+    case MIOPAN_REPLAY_TICKS_RANDOM:
+        MioPan_StepAdvance(fields + (MioPan_ReplayDice(4) == 0 ? MioPan_ReplayDice(3 * beats) : 0));
+        break;
+    default:
+        MioPan_StepAdvance(fields);
+        break;
+    }
 
     c_zero2_perf_cnt.FrameInit();
     sys_wrk.count++;

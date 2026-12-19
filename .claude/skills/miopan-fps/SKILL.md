@@ -1481,7 +1481,7 @@ room-load crash noted under the current state; not investigated.
 
 - Take the pause still / mirror / depth probes from the present nearest t = 1,
   or render them once per packet at t = 1 at mirror resolution.
-- Phase-lock the emulated field clock to the display when its rate is a
-  multiple of 60 (120/240 Hz): presents would land on exact t = k/n and the
-  budget's last refresh of latency would go.
+- ~~Phase-lock the emulated field clock to the display when its rate is a
+  multiple of 60~~ -- done 2026-12-19, with simulation above 60 Hz:
+  `60hz-step-plan.md`, stage 7.
 - Move the game loop off the main thread so the main thread presents.

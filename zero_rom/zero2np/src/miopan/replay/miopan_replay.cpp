@@ -398,6 +398,30 @@ int MioPan_ReplayUnpaced(void)
     return g_mode != Mode::Off && g_fast ? 1 : 0;
 }
 
+int MioPan_ReplayTicks(void)
+{
+    static const char *const ticks = Env("MIOPAN_REPLAY_TICKS");
+
+    if (g_mode == Mode::Off)
+    {
+        return MIOPAN_REPLAY_TICKS_LIVE;
+    }
+    if (g_mode == Mode::Record || ticks == nullptr)
+    {
+        return MIOPAN_REPLAY_TICKS_EVEN;
+    }
+    return std::strcmp(ticks, "live") == 0     ? MIOPAN_REPLAY_TICKS_LIVE
+           : std::strcmp(ticks, "random") == 0 ? MIOPAN_REPLAY_TICKS_RANDOM
+                                               : MIOPAN_REPLAY_TICKS_EVEN;
+}
+
+int MioPan_ReplayDice(int below)
+{
+    static unsigned int state = 12345u;
+    state = state * 1103515245u + 12345u;
+    return below > 0 ? (int)((state >> 16) % (unsigned int)below) : 0;
+}
+
 void MioPan_ReplayValue(int channel, void *value, int size)
 {
     if (g_mode == Mode::Off || g_quitting)
@@ -436,7 +460,13 @@ void MioPan_ReplayValue(int channel, void *value, int size)
     }
 
     /* The run asked for something the recorded one did not: it has already
-     * gone another way.  The state log says where. */
+     * gone another way.  The state log says where.  In a view the recording was
+     * not made in it asks for the look every tick, and the mouse on this desk is
+     * not the answer. */
+    if (channel == MIOPAN_REPLAY_MOUSE_LOOK || channel == MIOPAN_REPLAY_AIM_LOOK)
+    {
+        std::memset(value, 0, (size_t)size);
+    }
     if (g_missing++ == 0)
     {
         SDL_Log("MioPan replay: no recorded value for channel %d at tick %u",

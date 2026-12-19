@@ -112,6 +112,32 @@ static void TwiceTheRate()
     CHECK(MioPan_StepDelta() == 1.0f && MioPan_StepFrame() && MioPan_StepStartsFrame());
 }
 
+/* Fields divided into beats: so many even ticks, the last of which completes the
+ * frame, thirds and sevenths as well as halves. */
+static void BeatsOfAField()
+{
+    for (int beats = 1; beats <= MIOPAN_STEP_BEATS_MAX; beats++)
+    {
+        const int ticks = 2 * beats;
+        MioPan_StepSetDivisions(ticks);
+        for (int i = 0; i < 100 * ticks; i++)
+        {
+            Tick(ticks, 1, 0, 0);
+            CHECK(std::fabs(MioPan_StepDelta() - 1.0f / ticks) < 1e-3f);
+            CHECK(MioPan_StepFrame() == (i % ticks == ticks - 1));
+            CHECK(std::fabs(MioPan_StepProgress() - (float)(i % ticks + 1) / ticks) < 1e-3f);
+        }
+        /* Asked for more than the beats there are, it takes one at a time. */
+        MioPan_StepSetDivisions(MIOPAN_STEP_DISPLAY);
+        Tick(ticks, 1, 0, 0);
+        CHECK(std::fabs(MioPan_StepDelta() - 1.0f / ticks) < 1e-3f);
+        while (!MioPan_StepFrame())
+        {
+            Tick(ticks, 1, 0, 0);
+        }
+    }
+}
+
 /* Everything at once: shares add up to the frames counted, phase changes land
  * on whole frames, and whole-frame phases never see a part of one. */
 static void AnyOrder()
@@ -160,6 +186,7 @@ int main()
     FirstTick();
     OriginalRate();
     TwiceTheRate();
+    BeatsOfAField();
     AnyOrder();
     std::printf(g_failed ? "%d checks FAILED\n" : "all checks pass\n", g_failed);
     return g_failed != 0;

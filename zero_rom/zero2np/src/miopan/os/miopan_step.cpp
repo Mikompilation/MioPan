@@ -51,11 +51,12 @@ int Share(int fields)
     return (int)((long long)fields * kOne / g_native);
 }
 
-/* Fields until the current original frame is complete, at least one. */
+/* Fields until the current original frame is complete, at least one.  Thirds do
+ * not add up to a whole in 65536ths, so one that is all but complete is. */
 int FieldsLeft()
 {
     int fields = 1;
-    while (fields < g_native && g_progress + Share(fields) < kOne)
+    while (fields < g_native && g_progress + Share(fields) < kOne - g_native)
     {
         fields++;
     }

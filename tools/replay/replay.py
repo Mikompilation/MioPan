@@ -124,6 +124,9 @@ def main():
     parser.add_argument("--fast", action="store_true", help="do not wait for V-blanks")
     parser.add_argument("--step", type=int, default=1,
                         help="ticks an original frame in playback: 2 is 60 Hz")
+    parser.add_argument("--ticks-fall", choices=("evenly", "live", "random"), default="evenly",
+                        help="how ticks divide the frames: live as in play, late ones "
+                             "included; random makes lateness and rate up")
     parser.add_argument("--timeout", type=int, default=600)
     args = parser.parse_args()
 
@@ -140,7 +143,8 @@ def main():
             extra["MIOPAN_RECORD_TICKS"] = str(args.ticks)
         return 0 if run(args, "record", extra) else 1
 
-    extra = {"MIOPAN_REPLAY": recording, "MIOPAN_STEP": str(args.step)}
+    extra = {"MIOPAN_REPLAY": recording, "MIOPAN_STEP": str(args.step),
+             "MIOPAN_REPLAY_TICKS": args.ticks_fall}
     if args.command == "play":
         return 0 if run(args, "play", extra) else 1
 

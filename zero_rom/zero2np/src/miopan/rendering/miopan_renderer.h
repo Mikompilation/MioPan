@@ -1365,6 +1365,10 @@ enum
 void MioPan_RendererSetSmoothingMode(int mode);
 int MioPan_RendererGetSmoothingMode(void);
 
+/* Frames a second past which presenting more is no use: the refresh rate of the
+ * display the window is on, or 0 without vsync, unless `always`. */
+double MioPan_RendererPresentLimit(int always);
+
 /* What the display-rate presenter did over the last one-second stats window.
  * All zero, `active` included, while the mode is FIELD. */
 typedef struct MioPanDisplayPresentStats
