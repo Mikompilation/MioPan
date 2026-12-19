@@ -148,4 +148,4 @@ float GetFreqCamera(void)
 }                                                                       /* 129 */
 
 /* PORT: what drawing changes here, saved to draw a frame again. */
-MIOPAN_REDRAWN(freq_cam_wrk);
+MIOPAN_POSED(freq_cam_wrk);

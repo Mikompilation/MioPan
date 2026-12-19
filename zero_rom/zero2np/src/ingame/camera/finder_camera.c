@@ -546,8 +546,8 @@ static void PconMahiCameraCtrl(MOVE_BOX *pMoveBox)
 {                                                                       /* 401 */
     static u_char time;                             /* sdata 3f08a6 */
     static u_char flag;                             /* sdata 3f08a7 */
-    MIOPAN_REDRAWN(time);                           /* PORT */
-    MIOPAN_REDRAWN(flag);
+    MIOPAN_POSED(time);                           /* PORT */
+    MIOPAN_POSED(flag);
 
     if (time == 0)                                                      /* 404 */
     {

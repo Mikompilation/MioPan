@@ -38,6 +38,12 @@ int MioPan_RedrawKeepHeap(void *const *data, unsigned int size);
 int  MioPan_RedrawKeepList(void (*list)(void));
 void MioPan_RedrawKeepNow(void *data, unsigned int size);
 
+/* The same three for what poses somebody or places the camera, which a tick in
+ * between sets itself (miopan_forecast.h).  The state is kept alike; only
+ * MioPan_RedrawAhead() tells them apart. */
+int  MioPan_RedrawKeepPose(void *data, unsigned int size);
+int  MioPan_RedrawKeepPoseList(void (*list)(void));
+
 /* Around the drawing.  In a tick that completes a frame, Begin() saves if the
  * frame may be drawn again; in any other, the pair goes back and returns. */
 void MioPan_RedrawBegin(int may_redraw);
@@ -45,6 +51,14 @@ void MioPan_RedrawEnd(void);
 
 /* This frame has been drawn before. */
 int MioPan_Redrawing(void);
+
+/* Between Begin() and End() of a tick in between, once the frame is drawn: set
+ * what drawing changes to how the frame left it, so that running the drawing
+ * again gives the *next* frame's picture.  Poses and the camera stay as this
+ * tick has them.  MioPan_DrawingAhead() is nonzero from here to End().  What
+ * comes of it is not shown; see MioPan_RendererBlendAhead(). */
+void MioPan_RedrawAhead(void);
+int  MioPan_DrawingAhead(void);
 
 #ifdef __cplusplus
 }
@@ -57,5 +71,9 @@ int MioPan_Redrawing(void);
 #define MIOPAN_REDRAWN(variable)                                              \
     [[maybe_unused]] static const int MIOPAN_REDRAW_JOIN(miopan_redrawn_, __LINE__) = \
         MioPan_RedrawKeep((void *)&(variable), (unsigned int)sizeof(variable))
+
+#define MIOPAN_POSED(variable)                                                \
+    [[maybe_unused]] static const int MIOPAN_REDRAW_JOIN(miopan_redrawn_, __LINE__) = \
+        MioPan_RedrawKeepPose((void *)&(variable), (unsigned int)sizeof(variable))
 
 #endif /* MIOPAN_REDRAW_H */

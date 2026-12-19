@@ -970,7 +970,7 @@ struct FLY_FORECAST
 };
 static FLY_FORECAST fly_forecast[FLY_WRK_MAX];
 
-void FlyForecastMove(float share)
+void FlyForecastMove(float share, int moves)
 {
     int i;
     int k;
@@ -985,7 +985,7 @@ void FlyForecastMove(float share)
 
         g3dxVu0CopyVector(fc->from_pos, fw->adjv);
         g3dxVu0CopyVector(fc->from_rot, fw->nrot);
-        if (EnemyIsStopped() == 0)
+        if (moves != 0 && EnemyIsStopped() == 0)
         {
             FlyMove(fw);
         }
@@ -1073,4 +1073,4 @@ void SetFlyLight(FLY_WRK *fw)                                           /* 995 *
 }
 
 /* PORT: what drawing changes here, saved to draw a frame again. */
-MIOPAN_REDRAWN(fly_wrk);
+MIOPAN_POSED(fly_wrk);

@@ -35,6 +35,7 @@
 // tools/reverse/extract_effdat.py).  Read by the effect modules through
 // Set3DPosTexure() and friends.
 #include "effdat_data.h"            // SPRT_DAT effdat[98]
+#include "../../miopan/os/miopan_step.h"   /* PORT: MioPan_StepFrame */
 G2D_WRK g2d_wrk;                    // sdata 3f0a88 : { init, flow }
 
 // the per-TU fixed_array<> template instances (_fixed_array_assert /
@@ -83,5 +84,8 @@ void Graph2dMain(void)
     EffectControl(7);
     EffectControl(8);
     FadeMain();
-    CallVibrate();
+    if (MioPan_StepFrame() != 0)    /* PORT */
+    {
+        CallVibrate();
+    }
 }

@@ -1341,4 +1341,4 @@ void EventCameraTest(void)
 }
 
 /* PORT: what drawing changes here, saved to draw a frame again. */
-MIOPAN_REDRAWN(vci_cam_ctrl);
+MIOPAN_POSED(vci_cam_ctrl);

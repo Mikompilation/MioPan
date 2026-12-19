@@ -801,6 +801,10 @@ void PlayerDrawUnlock(void)
 
 void DrawGirl(void)
 {
+    if (MioPan_DrawingAhead() != 0)
+    {
+        return;     /* PORT: between two frames she is posed already */
+    }
     if (IsReadyPlyrMdl() == 0 || GetPlyrDrawFLG() == 0 || plyr_data.IsLocked() != 0)
     {
         return;
@@ -1095,7 +1099,7 @@ void CostumeSetSave(MC_SAVE_DATA *data)
 }
 
 /* PORT: what drawing changes here, saved to draw a frame again. */
-MIOPAN_REDRAWN(plyr_data);
+MIOPAN_POSED(plyr_data);
 
 /* PORT: the bones a forecast poses (miopan_forecast.h), and the ones drawing
  * her shadow copies them to. */
@@ -1115,4 +1119,4 @@ static void PlyrRedrawList(void)
         }
     }
 }
-[[maybe_unused]] static const int plyr_redraw_listed = MioPan_RedrawKeepList(PlyrRedrawList);
+[[maybe_unused]] static const int plyr_redraw_listed = MioPan_RedrawKeepPoseList(PlyrRedrawList);

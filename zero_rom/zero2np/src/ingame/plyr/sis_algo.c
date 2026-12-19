@@ -705,4 +705,4 @@ void SaSetMvsta(SISALG_WRK *alg)                                        /* 613 *
 }
 
 /* PORT: what drawing changes here, saved to draw a frame again. */
-MIOPAN_REDRAWN(sis_lalg);
+MIOPAN_POSED(sis_lalg);

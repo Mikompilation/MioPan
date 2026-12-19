@@ -221,7 +221,7 @@ void PlyrCamTurnChk(void);
 /* ---- flashlight ---- */
 /* move_sw non-zero lets the right stick re-aim the beam this frame. */
 void PlyrFlashlight(int move_sw);
-void PlyrForecastMove(void);        /* PORT: see miopan/os/miopan_forecast.h */
+void PlyrForecastMove(int steered);        /* PORT: see miopan/os/miopan_forecast.h */
 /* PORT: where somebody who goes from `from` to `to` in a frame is after a share
  * of it (miopan_forecast.cpp). */
 void MioPan_ForecastBlendBox(MOVE_BOX *out, const MOVE_BOX *from, const MOVE_BOX *to,

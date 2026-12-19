@@ -37,6 +37,7 @@
 
 #include <stdio.h>
 #include "../../graphics/graph3d/g3dxVu0.h" /* g3dxVu0CopyVector */
+#include "../../miopan/os/miopan_redraw.h"   /* PORT: MioPan_DrawingAhead */
 
 static char s_dbg_room_title[] = "ROOM";
 static char s_dbg_room_draw[] = "ROOM DRAW";
@@ -229,6 +230,10 @@ int MhCtlMain(int area_no)
 
 void MhCtlDrawShadow(void)
 {
+    if (MioPan_DrawingAhead() != 0)
+    {
+        s_bDrewShadow = 1;      /* PORT: not shown, so not drawn */
+    }
     if (s_bDrewShadow != 0)
     {
         return;
@@ -310,7 +315,10 @@ int MhCtlDraw(void)
             DbFurnPreProc();
         }
 
-        MapDrawRoom();
+        if (MioPan_DrawingAhead() == 0)                                 /* PORT */
+        {
+            MapDrawRoom();
+        }
         MapPutDraw();
         MhCtlDrawShadow();
     }

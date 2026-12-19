@@ -57,4 +57,9 @@ void fene_entrySetSave(MC_SAVE_DATA *data);
 void IngameCameraMain(void);
 void IngameDrawSub(void);
 
+/* PORT: a phase's drawing, in whole frames and between them; `during` is a
+ * MIOPAN_FORECAST_* (miopan/os/miopan_forecast.h). */
+void StoryDraw(void (*draw)(void), int during);
+void StoryDrawRest(void);
+
 #endif /* _INGAME_INGAME_H */

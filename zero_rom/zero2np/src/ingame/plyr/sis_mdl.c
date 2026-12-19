@@ -498,6 +498,10 @@ static GRA3DEMULATIONLIGHTDATACREATIONDATA *_GetEmulationLightdataCreationDataRe
 
 void DrawSister(void)                                                   /* 425 */
 {
+    if (MioPan_DrawingAhead() != 0)
+    {
+        return;     /* PORT */
+    }
     if (IsSisWrk() == 0)                                                /* 426 */
     {
         return;
@@ -733,9 +737,9 @@ void sisterDrawShadow(void)                                             /* 783 *
 }
 
 /* PORT: what drawing changes here, saved to draw a frame again. */
-MIOPAN_REDRAWN(sis_data);
-MIOPAN_REDRAWN(sis_neck_now_param);
-MIOPAN_REDRAWN(sis_neck_flg);
+MIOPAN_POSED(sis_data);
+MIOPAN_POSED(sis_neck_now_param);
+MIOPAN_POSED(sis_neck_flg);
 
 /* PORT: the bones a forecast poses (miopan_forecast.h). */
 static void SisRedrawList(void)
@@ -748,4 +752,4 @@ static void SisRedrawList(void)
         MioPan_RedrawKeepNow(cp, hs->blocks * (u_int)sizeof(SGDCOORDINATE));
     }
 }
-[[maybe_unused]] static const int sis_redraw_listed = MioPan_RedrawKeepList(SisRedrawList);
+[[maybe_unused]] static const int sis_redraw_listed = MioPan_RedrawKeepPoseList(SisRedrawList);

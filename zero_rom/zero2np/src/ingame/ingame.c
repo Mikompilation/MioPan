@@ -96,6 +96,7 @@
 #include "../miopan/replay/miopan_replay.h" // MioPan_DrawCheck* (port)
 #include "../outgame/title_room.h"      // TitleRoomBeforeIngameReset (port)
 #include "../miopan/miopan_ui/miopan_rml_pause.h"  // MioPan_RmlPauseClose (port)
+#include "../miopan/rendering/miopan_renderer.h"   /* PORT: MioPan_RendererBlendAhead */
 #include "../miopan/os/miopan_forecast.h"   /* PORT: MioPan_ForecastRun */
 
 /* --------------------------------------------------------------------------
@@ -687,43 +688,93 @@ void end_Story_Normal(void)
 {                                                                       /* 846 */
 }
 
-/* PORT: the part of a normal frame that only draws.  A tick that does not
- * complete an original frame (miopan_step.h) runs this and nothing else: the
- * frame before, drawn again from the state and the random numbers it was drawn
- * from the first time (miopan_redraw.h). */
-static void StoryNormalDraw(void)
+/* PORT: the part of a frame that only draws, for every phase of play.  In a tick
+ * that does not complete an original frame (miopan_step.h) a phase runs this and
+ * nothing else.  `draw` is the phase's own drawing.  The frame before is drawn
+ * again from the state and the random numbers it was drawn from the first time
+ * (miopan_redraw.h), with everybody where they are now (miopan_forecast.h);
+ * then the next one, out of sight, for what moves by being drawn to be shown on
+ * its way there (MioPan_RendererBlendAhead()).  What the phase's logic drew is
+ * shown as it was. */
+static int story_drawn;     /* draws queued when the last StoryDraw() ended */
+
+void StoryDraw(void (*draw)(void), int during)
 {
     static unsigned long long rand_at_start;
     const unsigned long long  rand_now = MioPan_RandState();
+    const int                 whole    = MioPan_StepFrame();
+    const int                 finely   = MioPan_StepGetDivisions() > 1;
 
     MioPan_DrawCheckBefore();
-    MioPan_RedrawBegin(GPhaseRunsFine() != 0 && MioPan_StepGetDivisions() > 1);
-    if (MioPan_StepFrame() != 0)
+    if (whole == 0)
+    {
+        MioPan_RendererDrawKept(0);
+    }
+    else if (finely != 0)
+    {
+        MioPan_RendererKeepDrawn(0, 0);
+        MioPan_RendererKeepDrawn(1, MioPan_RendererDrawCount());
+    }
+
+    MioPan_RedrawBegin(GPhaseRunsFine() != 0 && finely != 0);
+    if (whole != 0)
     {
         rand_at_start = rand_now;
     }
     else
     {
-        MioPan_ForecastRun();
+        MioPan_ForecastRun(during);
         MioPan_RandRestore(rand_at_start);
     }
 
-    IngameDrawSub();                                                    /* 975 */
-    SubTitleMain(1);                                                    /* 981 */
+    if (finely != 0)
+    {
+        MioPan_RendererRecordModels(whole);
+    }
+    draw();
+    if (whole == 0)
+    {
+        MioPan_RendererDrawAhead();
+        MioPan_RedrawAhead();
+        MioPan_RandRestore(rand_now);
+        draw();
+    }
+    MioPan_RendererBlendAhead(MioPan_StepProgress());
 
     MioPan_RedrawEnd();
-    if (MioPan_StepFrame() == 0)
+    if (whole == 0)
     {
         MioPan_RandRestore(rand_now);
     }
     MioPan_DrawCheckAfter();
+
+    story_drawn = MioPan_RendererDrawCount();
+}
+
+/* At the end of a phase whose logic goes on to draw after StoryDraw(). */
+void StoryDrawRest(void)
+{
+    if (MioPan_StepFrame() == 0)
+    {
+        MioPan_RendererDrawKept(1);
+    }
+    else if (MioPan_StepGetDivisions() > 1)
+    {
+        MioPan_RendererKeepDrawn(1, story_drawn);
+    }
+}
+
+static void StoryNormalDraw(void)
+{
+    IngameDrawSub();                                                    /* 975 */
+    SubTitleMain(1);                                                    /* 981 */
 }
 
 GPHASE_ENUM one_Story_Normal(GPHASE_ENUM dummy)
 {
     if (MioPan_StepFrame() == 0)                                        /* PORT */
     {
-        StoryNormalDraw();
+        StoryDraw(StoryNormalDraw, MIOPAN_FORECAST_PLAY);
         return GPHASE_CONTINUE;
     }
 
@@ -830,7 +881,7 @@ GPHASE_ENUM one_Story_Normal(GPHASE_ENUM dummy)
     sis_mdlMotionWork();                                                /* 956 */
     plyr_mdlMotionWork();                                               /* 957 */
     IgEffectMain();                                                     /* 960 */
-    StoryNormalDraw();                                                  /* PORT: 975, 981 */
+    StoryDraw(StoryNormalDraw, MIOPAN_FORECAST_PLAY);                   /* PORT: 975, 981 */
     CheckEneDepth();                                                    /* 984 */
 
     if (((pad[1].now & 0x100U) != 0) && ((pad[1].one & 0x800U) != 0))   /* 1005 */
@@ -855,6 +906,13 @@ GPHASE_ENUM one_Story_Game_Over_Pre(GPHASE_ENUM dummy)
     int ret;
     GPHASE_ID_ENUM id;
 
+    if (MioPan_StepFrame() == 0)                                        /* PORT */
+    {
+        StoryDraw(IngameDrawSub, MIOPAN_FORECAST_PLAY);
+        StoryDrawRest();
+        return GPHASE_CONTINUE;
+    }
+
     movie_projecterWork();                                              /* 1038 */
     photo_datObjMain();                                                 /* 1039 */
     PlayerMainCmn(1);                                                   /* 1041 */
@@ -875,7 +933,7 @@ GPHASE_ENUM one_Story_Game_Over_Pre(GPHASE_ENUM dummy)
     sis_mdlMotionWork();                                                /* 1065 */
     plyr_mdlMotionWork();                                               /* 1066 */
     IgEffectMain();                                                     /* 1067 */
-    IngameDrawSub();                                                    /* 1069 */
+    StoryDraw(IngameDrawSub, MIOPAN_FORECAST_PLAY);                     /* PORT: 1069 */
 
     ret = PlayerGameOver();                                             /* 1072 */
     if (ret != 0) {
@@ -892,6 +950,7 @@ GPHASE_ENUM one_Story_Game_Over_Pre(GPHASE_ENUM dummy)
         id = IngameDecideNextPhase();                                   /* 1080 */
         SetNextGPhase(id);
     }
+    StoryDrawRest();                                                    /* PORT */
 
     return GPHASE_CONTINUE;                                             /* 1083 */
 }
@@ -920,6 +979,12 @@ GPHASE_ENUM one_Story_Damage(GPHASE_ENUM dummy)
     int ret;
     GPHASE_ID_ENUM id;
 
+    if (MioPan_StepFrame() == 0)                                        /* PORT */
+    {
+        StoryDraw(IngameDrawSub, MIOPAN_FORECAST_DAMAGE);
+        return GPHASE_CONTINUE;
+    }
+
     if (DebugCameraMenu.CameraDebugON == 0) {                           /* 1101 */
         PlayerMainCmn(0);                                               /* 1103 */
         PlyrMotionMovement();                                           /* 1104 */
@@ -944,7 +1009,7 @@ GPHASE_ENUM one_Story_Damage(GPHASE_ENUM dummy)
     sis_mdlMotionWork();                                                /* 1146 */
     plyr_mdlMotionWork();                                               /* 1147 */
     IgEffectMain();                                                     /* 1149 */
-    IngameDrawSub();                                                    /* 1153 */
+    StoryDraw(IngameDrawSub, MIOPAN_FORECAST_DAMAGE);                   /* PORT: 1153 */
 
     if (phase_change_reqs.plyr_damage == 0) {                           /* 1156 */
         id = IngameDecideNextPhase();                                   /* 1157 */
@@ -979,6 +1044,12 @@ GPHASE_ENUM one_Story_Door_Open(GPHASE_ENUM dummy)
     int ret;
     GPHASE_ID_ENUM id;
 
+    if (MioPan_StepFrame() == 0)                                        /* PORT */
+    {
+        StoryDraw(StoryNormalDraw, MIOPAN_FORECAST_DOOR);
+        return GPHASE_CONTINUE;
+    }
+
     if (DebugCameraMenu.CameraDebugON == 0) {                           /* 1183 */
         PlayerMainCmn(1);                                               /* 1185 */
         ret = GetPlyrDoorMoveFlg();                                     /* 1186 */
@@ -1006,8 +1077,7 @@ GPHASE_ENUM one_Story_Door_Open(GPHASE_ENUM dummy)
     sis_mdlMotionWork();                                                /* 1226 */
     plyr_mdlMotionWork();                                               /* 1227 */
     IgEffectMain();                                                     /* 1228 */
-    IngameDrawSub();                                                    /* 1230 */
-    SubTitleMain(1);                                                    /* 1233 */
+    StoryDraw(StoryNormalDraw, MIOPAN_FORECAST_DOOR);                   /* PORT: 1230, 1233 */
     return GPHASE_CONTINUE;                                             /* 1235 */
 }                                                                       /* 1238 */
 
@@ -1021,10 +1091,33 @@ void end_Story_Ene_Dead(void)
 
 /* Draws its own tail rather than calling IngameDrawSub(): no fog-debug branch,
  * no movie projecter, no camera/HUD pass. */
+static void StoryEneDeadDraw(void)
+{
+    MapFogProc(GetPlyrAreaNo(), (int)(short)plyr_wrk.cmn_wrk.floor,
+               plyr_wrk.cmn_wrk.mbox.pos);                              /* 1279 */
+    gra3dDraw();                                                        /* 1283 */
+    InitEffectsEF();                                                    /* 1285 */
+    EffectControl(5);                                                   /* 1287 */
+    EffectControl(7);                                                   /* 1288 */
+    BrightnessAdjustmentFilterDraw();                                   /* 1291 */
+    EffectControl(8);                                                   /* 1293 */
+    FadeMain();                                                         /* 1296 */
+    if (MioPan_StepFrame() != 0)                                        /* PORT */
+    {
+        CallVibrate();                                                  /* 1298 */
+    }
+}
+
 GPHASE_ENUM one_Story_Ene_Dead(GPHASE_ENUM dummy)
 {
     GPHASE_ID_ENUM id;
     int ret;
+
+    if (MioPan_StepFrame() == 0)                                        /* PORT */
+    {
+        StoryDraw(StoryEneDeadDraw, MIOPAN_FORECAST_GHOST_DIES);
+        return GPHASE_CONTINUE;
+    }
 
     if (DebugCameraMenu.CameraDebugON == 0) {                           /* 1250 */
         PlayerMainCmn(1);                                               /* 1252 */
@@ -1043,17 +1136,7 @@ GPHASE_ENUM one_Story_Ene_Dead(GPHASE_ENUM dummy)
     sis_mdlMotionWork();                                                /* 1275 */
     plyr_mdlMotionWork();                                               /* 1276 */
     IgEffectMain();                                                     /* 1277 */
-    ret = GetPlyrAreaNo();
-    MapFogProc(ret, (int)(short)plyr_wrk.cmn_wrk.floor,
-               plyr_wrk.cmn_wrk.mbox.pos);                              /* 1279 */
-    gra3dDraw();                                                        /* 1283 */
-    InitEffectsEF();                                                    /* 1285 */
-    EffectControl(5);                                                   /* 1287 */
-    EffectControl(7);                                                   /* 1288 */
-    BrightnessAdjustmentFilterDraw();                                   /* 1291 */
-    EffectControl(8);                                                   /* 1293 */
-    FadeMain();                                                         /* 1296 */
-    CallVibrate();                                                      /* 1298 */
+    StoryDraw(StoryEneDeadDraw, MIOPAN_FORECAST_GHOST_DIES);            /* PORT: 1279..1298 */
     return GPHASE_CONTINUE;                                             /* 1300 */
 }                                                                       /* 1303 */
 

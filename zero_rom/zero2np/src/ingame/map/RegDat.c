@@ -1013,5 +1013,5 @@ MB_OUT_SECTION *RegDatGetNextStPtr(int buff_id)                         /* 1030 
 }                                                                       /* 1049 */
 
 /* PORT: what drawing changes here, saved to draw a frame again. */
-MIOPAN_REDRAWN(RegDatHitNum);
-MIOPAN_REDRAWN(RegDatHitList);
+MIOPAN_POSED(RegDatHitNum);
+MIOPAN_POSED(RegDatHitList);

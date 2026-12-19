@@ -2189,7 +2189,8 @@ int EnemyIsStopped(void)
            plyr_wrk.cmn_wrk.mode == 9 || sis_wrk.cmn_wrk.mode == 9;
 }
 
-void EnemyForecastMove(float share)
+/* hostile, passive: which of them the phase lets move. */
+void EnemyForecastMove(float share, int hostile, int passive)
 {
     int i;
 
@@ -2207,6 +2208,7 @@ void EnemyForecastMove(float share)
         int      n;
 
         if (ew->status != ENE_STATUS_ACT) { continue; }
+        if ((ew->type == 2 ? passive : hostile) == 0) { continue; }
 
         EnemyScriptGlide(&ene_forecast[i], ew);
         if ((ew->st.sta & 3) == 0)        { EneMoveCtrl(ew); }
@@ -2277,6 +2279,7 @@ void EnemyDrawOne(ENE_WRK *ew)                                          /* 2292 
     int            flg;
     int            forecast;
 
+    if (MioPan_DrawingAhead() != 0)        { return; }      /* PORT: posed already */
     if (GetEneDrawFLG() == 0)              { return; }                  /* 2300 */
     if (enemy_draw_lock_cnt != 0)          { return; }                  /* 2304 */
     if ((ew->st.sta & 0x2000000) != 0)     { return; }                  /* 2308 */
@@ -2412,6 +2415,7 @@ int FlyDrawOne(FLY_WRK *fw)                                             /* 2489 
     ANI_CTRL      *ani_ctrl;
     SGDFILEHEADER *pSGDTop;
 
+    if (MioPan_DrawingAhead() != 0) { return 0; }                       /* PORT */
     if (enemyIsFlyDraw(fw) == 0) { return 0; }                          /* 2492 */
 
     ani_ctrl = fw->ani_ctrl;                                            /* 2497 */
@@ -3787,4 +3791,4 @@ static int EneItukiMepatiCtrl(ANI_CTRL *ani_ctrl)                       /* 4015 
 }
 
 /* PORT: what drawing changes here, saved to draw a frame again. */
-MIOPAN_REDRAWN(ene_wrk);
+MIOPAN_POSED(ene_wrk);

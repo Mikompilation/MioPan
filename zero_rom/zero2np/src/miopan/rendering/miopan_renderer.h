@@ -1143,7 +1143,36 @@ void MioPan_RendererDrawBillboardTriangles(const sceGsTex0 *tex0,
 void MioPan_RendererBeginAnchor(const float *clip);
 void MioPan_RendererBeginScreenAnchor(float x, float y, float view_depth);
 void MioPan_RendererEndAnchor(void);
-/* The same for MapSky.c, whose three layers are not projected through the
+/*
+ * Drawing part of the way to the next frame (miopan/os/miopan_redraw.h).
+ *
+ * In a tick between two original frames the last one is drawn again, and then
+ * the next one after it: RecordModels() before the first, DrawAhead() between
+ * them, BlendAhead() after.  The second is never shown.  BlendAhead() moves each
+ * draw of the first `share` of the way to the one it became, and drops the rest.
+ *
+ * Models are known by their file and matrices: BeginModel() / EndModel() go
+ * around each one's draws (`stride` floats from matrix to matrix), and ahead no
+ * model has to be drawn at all.  One the game's logic moves is in the same place
+ * in both, so whole frames record theirs as well -- RecordModels(1), then
+ * BlendAhead() -- and what moved steadily goes on.  What the CPU placed -- sprites, particles, the
+ * HUD -- is paired by what it looks like, in order, and left alone where it is
+ * not clear who became whom.
+ */
+void MioPan_RendererRecordModels(int whole);
+void MioPan_RendererDrawAhead(void);
+void MioPan_RendererBlendAhead(float share);
+/* Some of the game's logic draws as it goes -- a message window, a fade -- and is
+ * not run in a tick in between.  Keep what was queued since draw `first` of a
+ * whole frame, and queue it again; DrawCount() is where the list stands.  Only
+ * what the CPU placed is kept.  Two places, 0 and 1. */
+int  MioPan_RendererDrawCount(void);
+void MioPan_RendererKeepDrawn(int place, int first);
+void MioPan_RendererDrawKept(int place);
+void MioPan_RendererBeginModel(const void *model, const float *matrices, int stride, int count);
+void MioPan_RendererEndModel(void);
+
+/* An anchor's counterpart for MapSky.c, whose three layers are not projected through the
  * scene's camera: a camera-centred dome turned by the camera's yaw and pitch
  * and projected through the sky's own fixed-FOV matrix, a horizon strip
  * scrolled by the yaw and set on the projected horizon, and a fog band down to

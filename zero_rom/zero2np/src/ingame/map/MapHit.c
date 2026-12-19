@@ -391,5 +391,5 @@ int MapTesCallbackHit(MAPHIT_HEAD *hp, MAPHIT_DAT *dp, int type)        /* 328 *
 }
 
 /* PORT: what drawing changes here, saved to draw a frame again. */
-MIOPAN_REDRAWN(MapHitColLen);
-MIOPAN_REDRAWN(MapHitColPoint);
+MIOPAN_POSED(MapHitColLen);
+MIOPAN_POSED(MapHitColPoint);

@@ -2430,7 +2430,7 @@ void motGetLocalWorldMatrix(float (*LocalWorld)[4], u_int *mpk_p, int BoneId)
 }
 
 /* PORT: what drawing changes here, saved to draw a frame again. */
-MIOPAN_REDRAWN(ani_mdl);
+MIOPAN_POSED(ani_mdl);
 
 /* PORT: the part of an animation its record only points at: the pair of keys
  * being blended, the morph channels, and the cloth (and, for a redraw, the bones
@@ -2563,4 +2563,4 @@ static void motRedrawList(void)
         }
     }
 }
-[[maybe_unused]] static const int mot_redraw_listed = MioPan_RedrawKeepList(motRedrawList);
+[[maybe_unused]] static const int mot_redraw_listed = MioPan_RedrawKeepPoseList(motRedrawList);

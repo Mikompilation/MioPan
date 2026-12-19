@@ -32,6 +32,8 @@
 #include "gra3dVu0.h"           /* gra3dVu0BlendVectorWeighted / ApplyMatrix2 / ClipBB / CalcBBCenter */
 #include "miopan/rendering/miopan_graph3d.h"
 #include "miopan/miopan_profiler.h"
+#include "miopan/rendering/miopan_renderer.h"  /* PORT: MioPan_RendererBeginModel */
+#include "miopan/os/miopan_redraw.h"           /* PORT: MioPan_DrawingAhead */
 #include "ctl/fixed_array.h"    /* fixed_array / _fixed_array_verifyrange */
 #include <algorithm>
 #include <cstring>
@@ -1835,6 +1837,32 @@ void SgSortPreProcess(u_int *_prim)
  *  master draw entry
  * ====================================================================== */
 
+struct SGDModelDrawScope
+{
+    bool ahead;
+    bool open;
+
+    SGDModelDrawScope(SGDFILEHEADER *pSGDTop, SGDCOORDINATE *pCoord, bool shown)
+        : ahead(MioPan_DrawingAhead() != 0), open(shown)
+    {
+        SGDCOORDINATE *cp = pCoord != NULL ? pCoord : (SGDCOORDINATE *)pSGDTop->pCoord;
+
+        if (open && cp != NULL)
+        {
+            MioPan_RendererBeginModel(pSGDTop, &cp->matLocalWorld[0][0],
+                                      sizeof(SGDCOORDINATE) / sizeof(float),
+                                      (int)pSGDTop->uiNumBlock - 1);
+        }
+    }
+    ~SGDModelDrawScope()
+    {
+        if (open)
+        {
+            MioPan_RendererEndModel();
+        }
+    }
+};
+
 void _gra3dDrawSGD(SGDFILEHEADER *pSGDTop, SGDRENDERTYPE type, SGDCOORDINATE *pCoord, int pnum)
 {
     MioPanProfileScope profile(MIOPAN_PROFILE_SGD_CPU,
@@ -1847,6 +1875,14 @@ void _gra3dDrawSGD(SGDFILEHEADER *pSGDTop, SGDRENDERTYPE type, SGDCOORDINATE *pC
     int                  b;
 
     G3DRETURN(pSGDTop, "pSGDTop is NULL");                                   /* 0x8db */
+
+    /* PORT: between two frames, models are told from the frame's drawing to the
+     * next one's by the matrices they are drawn with. */
+    const SGDModelDrawScope between(pSGDTop, pCoord, type == SRT_REALTIME);
+    if (between.ahead)
+    {
+        return;
+    }
 
     bPreset = pSGDTop->ucModelType & 1;
 

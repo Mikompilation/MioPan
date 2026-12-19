@@ -168,8 +168,8 @@ static int PlayerWalksUnderEventCamera(void)
     const int need = 6;
     static int free_frames;
     static int passed_over;                 /* the request, by its number */
-    MIOPAN_REDRAWN(free_frames);
-    MIOPAN_REDRAWN(passed_over);
+    MIOPAN_POSED(free_frames);
+    MIOPAN_POSED(passed_over);
 
     const int request = EventCameraGetRequestNo();
 
@@ -1540,5 +1540,5 @@ static int QuakeCameraMain(void)                                        /* 1487 
 }
 
 /* PORT: what drawing changes here, saved to draw a frame again. */
-MIOPAN_REDRAWN(app_camera);
-MIOPAN_REDRAWN(map_camera_ctrl);
+MIOPAN_POSED(app_camera);
+MIOPAN_POSED(map_camera_ctrl);

@@ -17,8 +17,10 @@ struct Block
     void *data = nullptr;           /* the block, or ...                */
     void *const *pointer = nullptr; /* ... where to find its address    */
     unsigned int size = 0;
-    std::vector<unsigned char> saved;   /* before the frame was drawn */
-    std::vector<unsigned char> after;   /* and after                  */
+    bool pose = false;              /* somebody's pose, not drawing     */
+    std::vector<unsigned char> saved;   /* before the frame was drawn        */
+    std::vector<unsigned char> drawn;   /* as its drawing left it            */
+    std::vector<unsigned char> after;   /* now, at the tick drawing it again */
     void *saved_from = nullptr;
 
     void *Where() const { return pointer != nullptr ? *pointer : data; }
@@ -30,6 +32,16 @@ struct Block
         {
             saved.resize(size);
             std::memcpy(saved.data(), saved_from, size);
+        }
+        drawn.clear();
+    }
+
+    void NoteDrawn()
+    {
+        if (saved_from != nullptr)
+        {
+            const unsigned char *now = static_cast<const unsigned char *>(saved_from);
+            drawn.assign(now, now + size);
         }
     }
 };
@@ -45,12 +57,19 @@ std::vector<Block> &Blocks()
 /* The ones that come and go, good for one frame.  Kept for their storage. */
 std::vector<Block> g_listed;
 size_t g_listed_count = 0;
+std::vector<Block> g_listed_before;     /* the whole frame's, while it is asked again */
 
-std::vector<void (*)(void)> &Lists()
+struct Lister
 {
-    static std::vector<void (*)(void)> lists;
+    void (*list)(void);
+    bool pose;
+};
+std::vector<Lister> &Lists()
+{
+    static std::vector<Lister> lists;
     return lists;
 }
+bool g_listing_poses = false;
 
 template <class Action>
 void ForEach(Action action)
@@ -69,22 +88,25 @@ void ForEach(Action action)
 void List()
 {
     g_listed_count = 0;
-    for (void (*list)(void) : Lists())
+    for (const Lister &lister : Lists())
     {
-        list();
+        g_listing_poses = lister.pose;
+        lister.list();
     }
 }
 
 bool g_saving = false;  /* a whole frame that may be drawn again is drawing */
 bool g_redrawing = false;
+bool g_ahead = false;
 bool g_saved = false;   /* the last whole frame's state was saved */
 
-int Add(void *data, void *const *pointer, unsigned int size)
+int Add(void *data, void *const *pointer, unsigned int size, bool pose)
 {
     Block block;
     block.data = data;
     block.pointer = pointer;
     block.size = size;
+    block.pose = pose;
     if (g_saving || g_redrawing)
     {
         /* Named by a function that is running for the first time: what it is
@@ -102,17 +124,28 @@ extern "C" {
 
 int MioPan_RedrawKeep(void *data, unsigned int size)
 {
-    return Add(data, nullptr, size);
+    return Add(data, nullptr, size, false);
 }
 
 int MioPan_RedrawKeepHeap(void *const *data, unsigned int size)
 {
-    return Add(nullptr, data, size);
+    return Add(nullptr, data, size, false);
 }
 
 int MioPan_RedrawKeepList(void (*list)(void))
 {
-    Lists().push_back(list);
+    Lists().push_back({list, false});
+    return 1;
+}
+
+int MioPan_RedrawKeepPose(void *data, unsigned int size)
+{
+    return Add(data, nullptr, size, true);
+}
+
+int MioPan_RedrawKeepPoseList(void (*list)(void))
+{
+    Lists().push_back({list, true});
     return 1;
 }
 
@@ -133,6 +166,7 @@ void MioPan_RedrawKeepNow(void *data, unsigned int size)
     }
     g_listed[g_listed_count].data = data;
     g_listed[g_listed_count].size = size;
+    g_listed[g_listed_count].pose = g_listing_poses;
     g_listed_count++;
 }
 
@@ -140,6 +174,7 @@ void MioPan_RedrawBegin(int may_redraw)
 {
     if (MioPan_StepFrame() != 0)
     {
+        g_redrawing = false;
         g_saving = may_redraw != 0;
         g_saved = g_saving;
         if (g_saving)
@@ -161,16 +196,42 @@ void MioPan_RedrawBegin(int may_redraw)
         ForEach([](Block &block) { block.Save(); });
         g_saved = true;
     }
-    ForEach([](Block &block) {
-        /* One that has moved since is not the block that was drawn. */
-        if (block.saved_from != nullptr && block.saved_from != block.Where())
+    /* Some phases run logic after they draw, and it may have let a model go.  A
+     * block that is not listed any more is somebody else's memory by now. */
+    g_listed_before.swap(g_listed);
+    const size_t before = g_listed_count;
+    List();
+    for (size_t i = 0; i < g_listed_count; i++)
+    {
+        Block &block = g_listed[i];
+        block.saved_from = nullptr;
+        for (size_t k = 0; k < before; k++)
         {
-            block.saved_from = nullptr;
+            Block &old = g_listed_before[k];
+            if (old.data == block.data && old.size == block.size)
+            {
+                block.saved.swap(old.saved);
+                block.drawn.swap(old.drawn);
+                block.saved_from = old.saved_from;
+                break;
+            }
         }
-        if (block.saved_from != nullptr)
+    }
+
+    ForEach([](Block &block) {
+        /* One that has moved since is not the block that was drawn, and what
+         * logic has changed since is as it wants it: those stay as they are. */
+        const bool same = block.saved_from != nullptr && block.saved_from == block.Where();
+        block.saved_from = block.Where();
+        if (block.saved_from == nullptr)
         {
-            const unsigned char *now = static_cast<const unsigned char *>(block.saved_from);
-            block.after.assign(now, now + block.size);
+            return;
+        }
+        const unsigned char *now = static_cast<const unsigned char *>(block.saved_from);
+        block.after.assign(now, now + block.size);
+        if (same && block.drawn.size() == block.size &&
+            std::memcmp(block.drawn.data(), now, block.size) == 0)
+        {
             std::memcpy(block.saved_from, block.saved.data(), block.size);
         }
     });
@@ -178,18 +239,43 @@ void MioPan_RedrawBegin(int may_redraw)
 
 void MioPan_RedrawEnd(void)
 {
+    if (g_saving)
+    {
+        ForEach([](Block &block) { block.NoteDrawn(); });
+    }
     g_saving = false;
     if (!g_redrawing)
     {
         return;
     }
     g_redrawing = false;
+    g_ahead = false;
     ForEach([](Block &block) {
         if (block.saved_from != nullptr)
         {
             std::memcpy(block.saved_from, block.after.data(), block.size);
         }
     });
+}
+
+void MioPan_RedrawAhead(void)
+{
+    if (!g_redrawing)
+    {
+        return;
+    }
+    g_ahead = true;
+    ForEach([](Block &block) {
+        if (!block.pose && block.saved_from != nullptr)
+        {
+            std::memcpy(block.saved_from, block.after.data(), block.size);
+        }
+    });
+}
+
+int MioPan_DrawingAhead(void)
+{
+    return g_ahead ? 1 : 0;
 }
 
 int MioPan_Redrawing(void)

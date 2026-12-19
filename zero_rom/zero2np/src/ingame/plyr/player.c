@@ -1403,7 +1403,7 @@ static void _SetFlashlightHand(int move_sw)                             /* 4290 
      * rig to be seeded on the first call; zero-initialising it leaves a player
      * who starts indoors with a zero-range, zero-intensity flashlight. */
     static int old_out_info = -1;
-    MIOPAN_REDRAWN(old_out_info);                                       /* PORT */
+    MIOPAN_POSED(old_out_info);                                       /* PORT */
 
     out_info = PlyrOutsideCheck();                                      /* 4335 */
 
@@ -4624,7 +4624,7 @@ u_char PlyrFinderAnaReplace(void)
 static void PlyrMoveChkFirstPerson(MOVE_BOX *mb, float *tv, float rot)
 {
     static float heading;                   /* off the view's yaw */
-    MIOPAN_REDRAWN(heading);
+    MIOPAN_POSED(heading);
 
     u_char no_move;
     float  fr[4];
@@ -4792,8 +4792,22 @@ void PlyrFModeMoveCtrl(void)                                            /* 1888 
  * tick that does not complete a frame (miopan_forecast.h).  Only the modes she
  * is steered in, or finishing a turn in: in the others her place is the
  * animation's or the event's, and is known a frame ahead as it is. */
-void PlyrForecastMove(void)
+void PlyrForecastMove(int steered)
 {
+    /* Phases that do not steer her pass 0 where they call PlyrMotionMovement(),
+     * and less where they leave her where she is. */
+    if (steered <= 0)
+    {
+        if (steered == 0)
+        {
+            PlyrMotionMovement();
+        }
+        else
+        {
+            PlyrFlashlight(0);
+        }
+        return;
+    }
     if (plyr_wrk.move_lock_cnt != 0 || plyr_wrk.cmn_wrk.mode == 9)
     {
         return;
@@ -4837,10 +4851,10 @@ void PlyrMoveChk(MOVE_BOX *mb, float *tv, float rot)                    /* 1916 
     static float  rs[2];                    /* sdata 3f39b8 */
     static float  keep_rot;                 /* sdata 3f39b0 */
     static u_char no_rot_cng2;              /* sdata 3f39ae */
-    MIOPAN_REDRAWN(ds);                     /* PORT */
-    MIOPAN_REDRAWN(rs);
-    MIOPAN_REDRAWN(keep_rot);
-    MIOPAN_REDRAWN(no_rot_cng2);
+    MIOPAN_POSED(ds);                     /* PORT */
+    MIOPAN_POSED(rs);
+    MIOPAN_POSED(keep_rot);
+    MIOPAN_POSED(no_rot_cng2);
 
     u_char no_move;
     float fr[4];
@@ -5533,7 +5547,7 @@ void GetCenterPoint(float *center, float *t1, float *t2)
 }
 
 /* PORT: what drawing changes here, saved to draw a frame again. */
-MIOPAN_REDRAWN(plyr_wrk);
-MIOPAN_REDRAWN(debug_var);
-MIOPAN_REDRAWN(cam_cng_tm);
-MIOPAN_REDRAWN(plyr_move_operate_now);
+MIOPAN_POSED(plyr_wrk);
+MIOPAN_POSED(debug_var);
+MIOPAN_POSED(cam_cng_tm);
+MIOPAN_POSED(plyr_move_operate_now);

@@ -314,12 +314,12 @@ void FirstPersonCameraYield(void)
 }
 
 /* PORT: what drawing changes here, saved to draw a frame again. */
-MIOPAN_REDRAWN(fp_view);
-MIOPAN_REDRAWN(fp_pitch);
-MIOPAN_REDRAWN(fp_game_camera);
-MIOPAN_REDRAWN(fp_game_camera_held);
-MIOPAN_REDRAWN(fp_door);
-MIOPAN_REDRAWN(fp_lag_pos);
-MIOPAN_REDRAWN(fp_lag_yaw);
-MIOPAN_REDRAWN(fp_last_pos);
-MIOPAN_REDRAWN(fp_last_yaw);
+MIOPAN_POSED(fp_view);
+MIOPAN_POSED(fp_pitch);
+MIOPAN_POSED(fp_game_camera);
+MIOPAN_POSED(fp_game_camera_held);
+MIOPAN_POSED(fp_door);
+MIOPAN_POSED(fp_lag_pos);
+MIOPAN_POSED(fp_lag_yaw);
+MIOPAN_POSED(fp_last_pos);
+MIOPAN_POSED(fp_last_yaw);

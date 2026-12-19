@@ -708,7 +708,11 @@ int GPhaseIsActive(GPHASE_ID_ENUM id)
 
 int GPhaseRunsFine(void)
 {
-    static const GPHASE_ID_ENUM fine_phases[] = { GID_STORY_NORMAL };
+    static const GPHASE_ID_ENUM fine_phases[] = {
+        GID_STORY_NORMAL,        GID_STORY_DAMAGE,   GID_STORY_DOOR_OPEN,
+        GID_STORY_GAME_OVER_PRE, GID_STORY_ENE_DEAD, GID_EVENTMSG_DISP,
+        GID_EVENTFILE_DISP,
+    };
 
     for (GPHASE_ID_ENUM id : fine_phases)
     {

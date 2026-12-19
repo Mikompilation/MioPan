@@ -111,7 +111,7 @@ static void EvDisp2DMain(void)
     /* PORT: drawn again, the image is up or it is not: no loading, and nothing
      * to draw from once the last frame of the fade has let the data go. */
     if (MioPan_Redrawing() != 0 &&
-        (ev_disp2d_ctrl.step == 0 || ev_disp2d_ctrl.step == 3 || ev_disp2d_addr == nullptr))
+        (ev_disp2d_ctrl.step != 2 || ev_disp2d_addr == nullptr))
     {
         return;
     }
@@ -134,7 +134,7 @@ static void EvDisp2DMain(void)
 
     /* Step 3 is set by the fade-out, so the release lands on the frame after
      * the image has gone fully transparent. */
-    if (ev_disp2d_ctrl.step == 3)                                       /* 201 */
+    if (ev_disp2d_ctrl.step == 3 && MioPan_Redrawing() == 0)            /* 201 */
     {
         EvDisp2DEndRelease();                                           /* 202 */
     }
@@ -325,7 +325,7 @@ static void EvChapterDispMain(void)
     /* PORT: drawn again, the image is up or it is not: no loading, and nothing
      * to draw from once the last frame of the fade has let the data go. */
     if (MioPan_Redrawing() != 0 &&
-        (ev_chapter_disp.step == 0 || ev_chapter_disp.step == 3 || chapter_load_addr == nullptr))
+        (ev_chapter_disp.step != 2 || chapter_load_addr == nullptr))
     {
         return;
     }
@@ -346,7 +346,7 @@ static void EvChapterDispMain(void)
         EvChapterDispExe();                                             /* 459 */
     }
 
-    if (ev_chapter_disp.step == 3)                                      /* 462 */
+    if (ev_chapter_disp.step == 3 && MioPan_Redrawing() == 0)           /* 462 */
     {
         EvChapterDispEndRelease();                                      /* 463 */
     }

@@ -48,9 +48,18 @@ void MioPan_ForecastLeave(void);
 void MioPan_ForecastBlendMatrix(float (*out)[4], const float (*from)[4],
                                 const float (*to)[4], float share);
 
-/* In a tick in between, inside MioPan_RedrawBegin() / End(): set Mio and the
- * camera to where they are now. */
-void MioPan_ForecastRun(void);
+/* In a tick in between, inside MioPan_RedrawBegin() / End(): set everybody and
+ * the camera to where they are now.  Who moves depends on the phase. */
+enum
+{
+    MIOPAN_FORECAST_PLAY,       /* everybody does as they please             */
+    MIOPAN_FORECAST_MESSAGE,    /* Mio finishes her step; passive ghosts move */
+    MIOPAN_FORECAST_READING,    /* the same, but she stands                  */
+    MIOPAN_FORECAST_DAMAGE,     /* Mio goes by her animation                 */
+    MIOPAN_FORECAST_DOOR,       /* so too, and the ghosts are held           */
+    MIOPAN_FORECAST_GHOST_DIES  /* the ghosts move, the sisters only breathe */
+};
+void MioPan_ForecastRun(int during);
 
 /* Top of a tick: the renderer still looks through the forecast's camera.  Give
  * it the game's own again, for the frames the game leaves it alone. */

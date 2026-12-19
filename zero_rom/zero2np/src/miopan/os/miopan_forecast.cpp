@@ -428,7 +428,7 @@ void MioPan_ForecastBlendMatrix(float (*out)[4], const float (*from)[4],
     std::memcpy(out, result, sizeof(result));
 }
 
-void MioPan_ForecastRun(void)
+void MioPan_ForecastRun(int during)
 {
     PLCMN_WRK &mio = plyr_wrk.cmn_wrk;
     MOVE_BOX &box = mio.mbox;
@@ -454,8 +454,26 @@ void MioPan_ForecastRun(void)
     const float from_pitch = plyr_wrk.frot_x;
     const PROOM_INFO room = mio.pr_info;
 
-    PlyrForecastMove();
-    SisterForecastMove();       /* may push Mio back out of her */
+    switch (during)
+    {
+    case MIOPAN_FORECAST_PLAY:
+        PlyrForecastMove(1);
+        break;
+    case MIOPAN_FORECAST_MESSAGE:
+    case MIOPAN_FORECAST_DAMAGE:
+        PlyrForecastMove(0);
+        break;
+    case MIOPAN_FORECAST_DOOR:
+        PlyrForecastMove(GetPlyrDoorMoveFlg() != 0 ? 0 : -1);
+        break;
+    default:
+        PlyrForecastMove(-1);
+        break;
+    }
+    if (during != MIOPAN_FORECAST_GHOST_DIES)
+    {
+        SisterForecastMove();   /* may push Mio back out of her */
+    }
 
     const MOVE_BOX next = box;
     const bool finder = mio.mode == kModeFinder;
@@ -494,8 +512,10 @@ void MioPan_ForecastRun(void)
     }
     MioPan_ForecastBlendBox(&sis_wrk.cmn_wrk.mbox, &mayu_from, &sis_wrk.cmn_wrk.mbox, share);
 
-    EnemyForecastMove(share);
-    FlyForecastMove(share);
+    const bool held = during == MIOPAN_FORECAST_MESSAGE || during == MIOPAN_FORECAST_READING ||
+                      during == MIOPAN_FORECAST_DOOR;
+    EnemyForecastMove(share, !held, during != MIOPAN_FORECAST_DOOR);
+    FlyForecastMove(share, !held);
 
     /* She is in the next room when the game has prepared for it. */
     mio.pr_info = room;

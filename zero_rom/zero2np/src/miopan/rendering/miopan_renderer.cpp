@@ -1663,6 +1663,16 @@ thread_local std::vector<MioPanLightState> g_vertex_light_states;
 thread_local std::vector<MioPanLightState> g_fragment_light_states;
 thread_local std::vector<DrawCommand> g_draws;
 
+/* Drawing part of the way to the next frame (MioPan_RendererBlendAhead()).  The
+ * game thread's own: by the time a frame is handed over it is over. */
+enum AheadMode
+{
+    AHEAD_OFF,
+    AHEAD_RECORD,               /* the frame that is shown            */
+    AHEAD_DRAW,                 /* the next one, which is not         */
+};
+AheadMode g_ahead_mode = AHEAD_OFF;
+
 /* Resident meshes by handle.  The registry's reference is the one Release
  * drops; queued draws hold their own. */
 std::unordered_map<unsigned int, ResidentMeshPtr> g_resident_meshes;
@@ -16572,11 +16582,27 @@ double CounterTicksToMs(double ticks)
     return frequency > 0.0 ? ticks * 1000.0 / frequency : 0.0;
 }
 
+/* What logic drew in the last whole frame (MioPan_RendererKeepDrawn()). */
+struct KeptDraws
+{
+    std::vector<DrawCommand> draws;
+    std::vector<SpriteVertex> vertices;
+};
+thread_local KeptDraws g_kept_draws[2];
+
 void ReleaseFrameTexture(SDL_GPUTexture *texture)
 {
     if (texture == nullptr)
     {
         return;
+    }
+    for (KeptDraws &kept : g_kept_draws)
+    {
+        kept.draws.erase(std::remove_if(kept.draws.begin(), kept.draws.end(),
+                                        [texture](const DrawCommand &draw) {
+                                            return draw.texture == texture;
+                                        }),
+                         kept.draws.end());
     }
     if (!g_display_mode_active)
     {
@@ -18207,10 +18233,13 @@ int MioPan_RendererQueryPointOccluded(int slot, const float *world_pos)
     const bool had_answer = probe.read_valid;
     const float stored = probe.read_depth;
 
-    probe.x = px;
-    probe.y = py;
-    probe.depth = depth;
-    probe.posted = true;
+    if (g_ahead_mode != AHEAD_DRAW)
+    {
+        probe.x = px;
+        probe.y = py;
+        probe.depth = depth;
+        probe.posted = true;
+    }
 
     if (!had_answer)
     {
@@ -19058,6 +19087,11 @@ void MioPan_RendererCaptureGsBlock(unsigned int dst_addr,
         }
     }
 
+    if (g_ahead_mode == AHEAD_DRAW)
+    {
+        return;         /* the shown frame's copies stand */
+    }
+
     CapturePoint point{};
     point.draw_index = g_draws.size();
     point.dst_slot = dst_slot;
@@ -19812,7 +19846,10 @@ static void DrawTexturedQuadImpl(const sceGsTex0 *tex0,
             point.draw_index = g_draws.size();
             point.dst_slot = slot_index;
             point.src_slot = -1;            /* the live colour target */
-            g_capture_points.push_back(point);
+            if (g_ahead_mode != AHEAD_DRAW)
+            {
+                g_capture_points.push_back(point);
+            }
             /* Valid from here, not from when the copy is recorded at present:
              * the capture precedes this draw in the ordered stream, so by the
              * time the GPU runs the draw the slot holds the frame.  Waiting for
@@ -20358,7 +20395,10 @@ void MioPan_RendererDrawFinderMask(int alpha)
     point.draw_index = queued_before;
     point.dst_slot = slot_index;
     point.src_slot = -1;                    /* the live colour target */
-    g_capture_points.push_back(point);
+    if (g_ahead_mode != AHEAD_DRAW)
+    {
+        g_capture_points.push_back(point);
+    }
     /* Valid from here rather than from when RecordGsCapture() runs: the
      * capture precedes this draw in the ordered stream, so by the time the GPU
      * reaches the draw the slot holds the frame. */
@@ -23099,6 +23139,462 @@ void MioPan_RendererCountSkippedTextureUpload(void)
 void MioPan_RendererCountTextureReplay(void)
 {
     g_resident_texture_replays++;
+}
+
+/* ------------------------------------------------------------------------
+ *  Drawing part of the way to the next frame
+ * ---------------------------------------------------------------------- */
+
+namespace
+{
+
+struct AheadModel
+{
+    const void *model;
+    int nth;                    /* of this model's draws in the frame */
+    size_t draw_first;
+    size_t draw_end;
+    size_t matrices;            /* where they start, 16 floats each   */
+    int count;
+};
+
+struct AheadList
+{
+    std::vector<AheadModel> models;
+    std::vector<float> matrices;
+
+    void Clear()
+    {
+        models.clear();
+        matrices.clear();
+    }
+};
+
+AheadList g_ahead_lists[2];     /* the shown frame's and the next one's */
+AheadList g_ahead_past[3];      /* the last whole frames', newest first  */
+size_t g_ahead_draws = 0;       /* what the shown frame queued          */
+size_t g_ahead_vertices = 0;
+size_t g_ahead_indices = 0;
+size_t g_ahead_colours = 0;
+size_t g_ahead_vertex_lights = 0;
+size_t g_ahead_fragment_lights = 0;
+bool g_ahead_model_open = false;
+bool g_ahead_whole = false;     /* recording a whole frame's, for the past */
+
+/* A draw the CPU placed, with what tells one from another. */
+struct AheadSprite
+{
+    uint32_t draw;
+    float centre[2];            /* on screen, -1..1 */
+    float size;
+};
+std::vector<AheadSprite> g_ahead_sprites[2];
+
+bool AheadSpriteOf(uint32_t index, AheadSprite &sprite)
+{
+    const DrawCommand &draw = g_draws[index];
+    if (draw.transform_mesh || draw.resident_mesh || draw.indexed_mesh ||
+        draw.shadow_caster || draw.shadow_receiver || draw.vertex_count == 0 ||
+        (size_t)draw.first_vertex + draw.vertex_count > g_vertices.size())
+    {
+        return false;
+    }
+    float low[2] = {1e30f, 1e30f};
+    float high[2] = {-1e30f, -1e30f};
+    for (Uint32 i = 0; i < draw.vertex_count; i++)
+    {
+        const float *p = g_vertices[draw.first_vertex + i].position;
+        const float w = p[3] > 1e-6f ? p[3] : 1.0f;
+        for (int axis = 0; axis < 2; axis++)
+        {
+            low[axis] = std::min(low[axis], p[axis] / w);
+            high[axis] = std::max(high[axis], p[axis] / w);
+        }
+    }
+    sprite.draw = index;
+    sprite.centre[0] = (low[0] + high[0]) * 0.5f;
+    sprite.centre[1] = (low[1] + high[1]) * 0.5f;
+    sprite.size = std::max(high[0] - low[0], high[1] - low[1]);
+    return std::isfinite(sprite.size);
+}
+
+bool AheadSameShape(const DrawCommand &a, const DrawCommand &b)
+{
+    return a.vertex_count == b.vertex_count && a.texture == b.texture &&
+           a.source == b.source && a.depth_test == b.depth_test &&
+           a.blend_mode == b.blend_mode && a.follow == b.follow &&
+           a.follow_layer == b.follow_layer && a.finder_mask == b.finder_mask;
+}
+
+/* How far apart two sprites are, over how far one may have gone. */
+float AheadApart(const AheadSprite &a, const AheadSprite &b, float reach)
+{
+    const float x = a.centre[0] - b.centre[0];
+    const float y = a.centre[1] - b.centre[1];
+    const float size = std::max(a.size, b.size);
+    if (std::fabs(a.size - b.size) > 0.5f * size + 0.01f)
+    {
+        return 2.0f;            /* not the same thing */
+    }
+    return std::sqrt(x * x + y * y) / (reach + size);
+}
+
+void AheadBlendSprite(DrawCommand &draw, const DrawCommand &next, float share)
+{
+    /* A picture sliding over the sprite moves with it.  One swapped for the
+     * next of a sequence does not: halfway it would be half of each. */
+    constexpr float kSlide = 0.06f;
+    bool slides = true;
+    for (Uint32 i = 0; i < draw.vertex_count && slides; i++)
+    {
+        const float *a = g_vertices[draw.first_vertex + i].uv;
+        const float *b = g_vertices[next.first_vertex + i].uv;
+        slides = std::fabs(a[0] - b[0]) < kSlide && std::fabs(a[1] - b[1]) < kSlide;
+    }
+    for (Uint32 i = 0; i < draw.vertex_count; i++)
+    {
+        SpriteVertex &a = g_vertices[draw.first_vertex + i];
+        const SpriteVertex &b = g_vertices[next.first_vertex + i];
+        for (int k = 0; k < 4; k++)
+        {
+            a.position[k] += (b.position[k] - a.position[k]) * share;
+            a.colour[k] += (b.colour[k] - a.colour[k]) * share;
+            if (slides)
+            {
+                a.uv[k] += (b.uv[k] - a.uv[k]) * share;
+            }
+        }
+    }
+    if (draw.follow == CAMERA_FOLLOW_ANCHOR)
+    {
+        for (int k = 0; k < 4; k++)
+        {
+            draw.anchor[k] += (next.anchor[k] - draw.anchor[k]) * share;
+        }
+    }
+}
+
+/*
+ * Pair the sprites of the two frames, both in the order they were drawn.
+ *
+ * A run of sprites that look alike is a particle system as a rule, kept in an
+ * array and drawn in its order.  As long as in both frames, member is member,
+ * however fast it goes; one that jumped across the screen was born again.  With
+ * some come or gone since, each goes to the nearest of the next few, if it is
+ * near enough that it can only be itself.
+ */
+void AheadBlendSprites(float share)
+{
+    std::vector<AheadSprite> &now = g_ahead_sprites[0];
+    std::vector<AheadSprite> &next = g_ahead_sprites[1];
+    now.clear();
+    next.clear();
+    for (size_t i = 0; i < g_draws.size(); i++)
+    {
+        AheadSprite sprite;
+        if (AheadSpriteOf((uint32_t)i, sprite))
+        {
+            (i < g_ahead_draws ? now : next).push_back(sprite);
+        }
+    }
+
+    constexpr size_t kWindow = 64;
+    constexpr size_t kNear = 12;
+    size_t at = 0;
+    for (size_t i = 0; i < now.size() && at < next.size();)
+    {
+        const DrawCommand &draw = g_draws[now[i].draw];
+        size_t run = 1;
+        while (i + run < now.size() && AheadSameShape(draw, g_draws[now[i + run].draw]))
+        {
+            run++;
+        }
+        size_t found = at;
+        const size_t end = std::min(next.size(), at + kWindow);
+        while (found < end && !AheadSameShape(draw, g_draws[next[found].draw]))
+        {
+            found++;
+        }
+        if (found == end)
+        {
+            i += run;
+            continue;
+        }
+        size_t next_run = 1;
+        while (found + next_run < next.size() &&
+               AheadSameShape(draw, g_draws[next[found + next_run].draw]))
+        {
+            next_run++;
+        }
+
+        size_t from = 0;
+        for (size_t k = 0; k < run && from < next_run; k++)
+        {
+            size_t pick = next_run;
+            if (run == next_run)
+            {
+                pick = AheadApart(now[i + k], next[found + k], 0.4f) < 1.0f ? k : next_run;
+            }
+            else
+            {
+                float nearest = 1.0f;
+                for (size_t j = from; j < next_run && j < from + kNear; j++)
+                {
+                    const float apart = AheadApart(now[i + k], next[found + j], 0.04f);
+                    if (apart < nearest)
+                    {
+                        nearest = apart;
+                        pick = j;
+                    }
+                }
+                from = pick < next_run ? pick + 1 : from;
+            }
+            if (pick < next_run)
+            {
+                AheadBlendSprite(g_draws[now[i + k].draw], g_draws[next[found + pick].draw],
+                                 share);
+            }
+        }
+        i += run;
+        at = found + next_run;
+    }
+}
+
+const float *AheadMatricesOf(const AheadList &list, const AheadModel &model)
+{
+    for (const AheadModel &other : list.models)
+    {
+        if (other.model == model.model && other.nth == model.nth)
+        {
+            return other.count == model.count ? list.matrices.data() + other.matrices
+                                              : nullptr;
+        }
+    }
+    return nullptr;
+}
+
+/* Furniture is moved by the game's logic, which is not run ahead.  What its last
+ * two steps were, if much the same, the next one will be: `next` gets where that
+ * leaves it. */
+bool AheadCarryOn(const AheadModel &model, std::vector<float> &next)
+{
+    const float *a = AheadMatricesOf(g_ahead_past[0], model);
+    const float *b = AheadMatricesOf(g_ahead_past[1], model);
+    const float *c = AheadMatricesOf(g_ahead_past[2], model);
+    const size_t size = (size_t)model.count * 16;
+    if (a == nullptr || b == nullptr || c == nullptr ||
+        std::memcmp(a, b, size * sizeof(float)) == 0 ||
+        std::memcmp(a, g_ahead_lists[0].matrices.data() + model.matrices,
+                    size * sizeof(float)) != 0)
+    {
+        return false;
+    }
+    double step = 0.0;
+    double turn = 0.0;
+    next.resize(size);
+    for (size_t i = 0; i < size; i++)
+    {
+        const double last = (double)a[i] - b[i];
+        const double change = last - ((double)b[i] - c[i]);
+        step += last * last;
+        turn += change * change;
+        next[i] = (float)(a[i] + last);
+    }
+    return turn < 0.25 * step;
+}
+
+/* What a model's matrices did, done to the draws that were made with them.  A
+ * skinned model is drawn with none and keeps the pose it has. */
+void AheadBlendModels(float share)
+{
+    const AheadList &now = g_ahead_lists[0];
+    const AheadList &next = g_ahead_lists[1];
+
+    for (const AheadModel &model : now.models)
+    {
+        const AheadModel *partner = nullptr;
+        for (const AheadModel &other : next.models)
+        {
+            if (other.model == model.model && other.nth == model.nth)
+            {
+                partner = &other;
+                break;
+            }
+        }
+        if (partner == nullptr || partner->count != model.count)
+        {
+            continue;
+        }
+        const float *from = now.matrices.data() + model.matrices;
+        const float *to = next.matrices.data() + partner->matrices;
+        if (std::memcmp(from, to, (size_t)model.count * 16 * sizeof(float)) == 0)
+        {
+            static std::vector<float> carried;
+            if (!AheadCarryOn(model, carried))
+            {
+                continue;
+            }
+            to = carried.data();
+        }
+        for (size_t i = model.draw_first; i < model.draw_end && i < g_ahead_draws; i++)
+        {
+            DrawCommand &draw = g_draws[i];
+            if (!draw.transform_mesh || draw.shadow_caster || draw.shadow_receiver)
+            {
+                continue;
+            }
+            for (int b = 0; b < model.count; b++)
+            {
+                if (std::memcmp(draw.model, from + b * 16, sizeof(draw.model)) == 0)
+                {
+                    float blended[16];
+                    if (ModelTranslationDistance2(from + b * 16, to + b * 16) <
+                            kGeometryMaxTickJump * kGeometryMaxTickJump &&
+                        BlendModelMatrix(from + b * 16, to + b * 16, share, blended))
+                    {
+                        std::memcpy(draw.model, blended, sizeof(draw.model));
+                        MulMatrixRowMajor(draw.mvp, draw.model, g_3d_view_projection);
+                    }
+                    break;
+                }
+            }
+        }
+    }
+}
+
+} // namespace
+
+void MioPan_RendererRecordModels(int whole)
+{
+    g_ahead_mode = g_frame_active ? AHEAD_RECORD : AHEAD_OFF;
+    g_ahead_whole = whole != 0;
+    g_ahead_lists[0].Clear();
+    g_ahead_lists[1].Clear();
+    g_ahead_model_open = false;
+}
+
+void MioPan_RendererDrawAhead(void)
+{
+    if (g_ahead_mode != AHEAD_RECORD)
+    {
+        return;
+    }
+    g_ahead_mode = AHEAD_DRAW;
+    g_ahead_draws = g_draws.size();
+    g_ahead_vertices = g_vertices.size();
+    g_ahead_indices = g_stream_indices.size();
+    g_ahead_colours = g_mesh_colours.size();
+    g_ahead_vertex_lights = g_vertex_light_states.size();
+    g_ahead_fragment_lights = g_fragment_light_states.size();
+}
+
+void MioPan_RendererBlendAhead(float share)
+{
+    if (g_ahead_mode != AHEAD_DRAW)
+    {
+        if (g_ahead_mode == AHEAD_RECORD && g_ahead_whole)
+        {
+            std::swap(g_ahead_past[2], g_ahead_past[1]);
+            std::swap(g_ahead_past[1], g_ahead_past[0]);
+            std::swap(g_ahead_past[0], g_ahead_lists[0]);
+        }
+        g_ahead_mode = AHEAD_OFF;
+        return;
+    }
+    if (g_draws.size() >= g_ahead_draws && g_vertices.size() >= g_ahead_vertices)
+    {
+        try
+        {
+            AheadBlendModels(share);
+            AheadBlendSprites(share);
+        }
+        catch (const std::bad_alloc &)
+        {
+            /* The last frame again, then. */
+        }
+        g_draws.resize(g_ahead_draws);
+        g_vertices.resize(g_ahead_vertices);
+        g_stream_indices.resize(g_ahead_indices);
+        g_mesh_colours.resize(g_ahead_colours);
+        g_vertex_light_states.resize(g_ahead_vertex_lights);
+        g_fragment_light_states.resize(g_ahead_fragment_lights);
+    }
+    g_ahead_mode = AHEAD_OFF;
+}
+
+int MioPan_RendererDrawCount(void)
+{
+    return (int)g_draws.size();
+}
+
+void MioPan_RendererKeepDrawn(int place, int first)
+{
+    KeptDraws &kept = g_kept_draws[place];
+    kept.draws.clear();
+    kept.vertices.clear();
+    for (size_t i = first < 0 ? 0 : (size_t)first; i < g_draws.size(); i++)
+    {
+        AheadSprite sprite;
+        if (AheadSpriteOf((uint32_t)i, sprite))
+        {
+            const DrawCommand &draw = g_draws[i];
+            kept.draws.push_back(draw);
+            kept.draws.back().first_vertex = (Uint32)kept.vertices.size();
+            kept.vertices.insert(kept.vertices.end(), g_vertices.begin() + draw.first_vertex,
+                                 g_vertices.begin() + draw.first_vertex + draw.vertex_count);
+        }
+    }
+}
+
+void MioPan_RendererDrawKept(int place)
+{
+    const KeptDraws &kept = g_kept_draws[place];
+    if (!g_frame_active || g_mesh_stream.token != 0)
+    {
+        return;
+    }
+    for (const DrawCommand &draw : kept.draws)
+    {
+        const SpriteVertex *vertices = kept.vertices.data() + draw.first_vertex;
+        g_draws.push_back(draw);
+        g_draws.back().first_vertex = (Uint32)g_vertices.size();
+        g_vertices.insert(g_vertices.end(), vertices, vertices + draw.vertex_count);
+    }
+}
+
+void MioPan_RendererBeginModel(const void *model, const float *matrices, int stride, int count)
+{
+    if (g_ahead_mode == AHEAD_OFF || count <= 0)
+    {
+        return;
+    }
+    AheadList &list = g_ahead_lists[g_ahead_mode == AHEAD_DRAW ? 1 : 0];
+    AheadModel entry{};
+    entry.model = model;
+    for (const AheadModel &other : list.models)
+    {
+        entry.nth += other.model == model ? 1 : 0;
+    }
+    entry.draw_first = g_draws.size();
+    entry.draw_end = entry.draw_first;
+    entry.matrices = list.matrices.size();
+    entry.count = count;
+    list.models.push_back(entry);
+    for (int i = 0; i < count; i++)
+    {
+        list.matrices.insert(list.matrices.end(), matrices + (size_t)i * stride,
+                             matrices + (size_t)i * stride + 16);
+    }
+    g_ahead_model_open = true;
+}
+
+void MioPan_RendererEndModel(void)
+{
+    if (g_ahead_model_open)
+    {
+        g_ahead_model_open = false;
+        g_ahead_lists[g_ahead_mode == AHEAD_DRAW ? 1 : 0].models.back().draw_end = g_draws.size();
+    }
 }
 
 int MioPan_RendererDrawSignatures(MioPan_DrawSignature *out, int max)

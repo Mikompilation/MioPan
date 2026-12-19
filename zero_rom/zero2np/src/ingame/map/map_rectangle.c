@@ -1129,10 +1129,10 @@ int DrawSeRectOne(int i, float *pos)                                    /* 1413 
 }
 
 /* PORT: what drawing changes here, saved to draw a frame again. */
-MIOPAN_REDRAWN(map_buf_ctrl);
-MIOPAN_REDRAWN(map_rec_info);
-MIOPAN_REDRAWN(map_door_rec_info);
-MIOPAN_REDRAWN(cam_info);
-MIOPAN_REDRAWN(cam_change_flg);
-MIOPAN_REDRAWN(cam_hit_flg);
-MIOPAN_REDRAWN(se_info);
+MIOPAN_POSED(map_buf_ctrl);
+MIOPAN_POSED(map_rec_info);
+MIOPAN_POSED(map_door_rec_info);
+MIOPAN_POSED(cam_info);
+MIOPAN_POSED(cam_change_flg);
+MIOPAN_POSED(cam_hit_flg);
+MIOPAN_POSED(se_info);

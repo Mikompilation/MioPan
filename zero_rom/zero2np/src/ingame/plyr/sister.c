@@ -1170,7 +1170,7 @@ void CheckSisGhost(void)                                                /* 3345 
 void SetSisterStatus(void)                                              /* 1023 */
 {
     static u_int turn_chk_time;
-    MIOPAN_REDRAWN(turn_chk_time);                                      /* PORT */
+    MIOPAN_POSED(turn_chk_time);                                      /* PORT */
 
     float dist = GetDistV(sis_wrk.cmn_wrk.mbox.pos, plyr_wrk.cmn_wrk.mbox.pos);
 
@@ -3600,6 +3600,6 @@ void SisterDebug(void)                                                  /* 3623 
 }
 
 /* PORT: what drawing changes here, saved to draw a frame again. */
-MIOPAN_REDRAWN(sis_wrk);
-MIOPAN_REDRAWN(sis_trace);
-MIOPAN_REDRAWN(sis_algo);
+MIOPAN_POSED(sis_wrk);
+MIOPAN_POSED(sis_trace);
+MIOPAN_POSED(sis_algo);

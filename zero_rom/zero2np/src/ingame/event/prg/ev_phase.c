@@ -39,6 +39,8 @@
 #include "../../../graphics/effect/effect_scr.h" // ScreenSaverDraw
 #include "../../../graphics/graph2d/graph2d.h"   // Graph2dMain
 #include "../../../graphics/graph3d/gra3d.h"     // gra3dDraw
+#include "../../../miopan/os/miopan_forecast.h"   /* PORT: MIOPAN_FORECAST_* */
+#include "../../../miopan/os/miopan_step.h"       /* PORT: MioPan_StepFrame */
 
 /* -------------------------------------------------------------------------
  *  GID_STORY_EVENT_MSG -- an event is holding a message window open.
@@ -52,8 +54,31 @@ void end_EventMsg_Disp(void)                                            /* 36 */
 {
 }
 
+/* PORT: what both phases here draw apart from what EventMain() does, for
+ * StoryDraw() (ingame.c). */
+static void EventDispDraw(void)
+{
+    MapFogProc(GetPlyrAreaNo(), (int)(short)plyr_wrk.cmn_wrk.floor, plyr_wrk.cmn_wrk.mbox.pos); /* 69 */
+    gra3dDraw();                                                        /* 70 */
+
+    InitEffectsEF();                                                    /* 72 */
+    EffectControl(5);                                                   /* 73 */
+    BrightnessAdjustmentFilterDraw();                                   /* 74 */
+
+    Graph2dMain();                                                      /* 76 */
+
+    EvDispMain();                                                       /* 78 */
+}
+
 GPHASE_ENUM one_EventMsg_Disp(GPHASE_ENUM dummy)
 {
+    if (MioPan_StepFrame() == 0)                                        /* PORT */
+    {
+        StoryDraw(EventDispDraw, MIOPAN_FORECAST_MESSAGE);
+        StoryDrawRest();
+        return GPHASE_CONTINUE;
+    }
+
     photo_datObjMain();                                                 /* 40 */
 
     /* mode 0: no pad read, but the queued motion still gets applied, so a
@@ -76,22 +101,14 @@ GPHASE_ENUM one_EventMsg_Disp(GPHASE_ENUM dummy)
     plyr_mdlMotionWork();                                               /* 65 */
     sis_mdlMotionWork();                                                /* 66 */
 
-    MapFogProc(GetPlyrAreaNo(), (int)(short)plyr_wrk.cmn_wrk.floor, plyr_wrk.cmn_wrk.mbox.pos); /* 69 */
-    gra3dDraw();                                                        /* 70 */
-
-    InitEffectsEF();                                                    /* 72 */
-    EffectControl(5);                                                   /* 73 */
-    BrightnessAdjustmentFilterDraw();                                   /* 74 */
-
-    Graph2dMain();                                                      /* 76 */
-
-    EvDispMain();                                                       /* 78 */
+    StoryDraw(EventDispDraw, MIOPAN_FORECAST_MESSAGE);             /* PORT: 69..78 */
 
     EventMain();                                                        /* 80 */
 
     SubTitleMain(1);                                                    /* 82 */
 
     ScreenSaverDraw();                                                  /* 84 */
+    StoryDrawRest();                                                    /* PORT */
 
     /* Unconditional, unlike one_Story_Normal, which suppresses the call when
      * the answer is "stay put".  Here the phase is a temporary overlay, so
@@ -115,6 +132,13 @@ void end_EventFile_Disp(void)                                           /* 97 */
 
 GPHASE_ENUM one_EventFile_Disp(GPHASE_ENUM dummy)
 {
+    if (MioPan_StepFrame() == 0)                                        /* PORT */
+    {
+        StoryDraw(EventDispDraw, MIOPAN_FORECAST_READING);
+        StoryDrawRest();
+        return GPHASE_CONTINUE;
+    }
+
     photo_datObjMain();                                                 /* 101 */
 
     /* mode 1 and no PlyrMotionMovement(): Mio stands still for the whole
@@ -139,23 +163,14 @@ GPHASE_ENUM one_EventFile_Disp(GPHASE_ENUM dummy)
     plyr_mdlMotionWork();                                               /* 127 */
     sis_mdlMotionWork();                                                /* 128 */
 
-    MapFogProc(GetPlyrAreaNo(), (int)(short)plyr_wrk.cmn_wrk.floor,     /* 131 */
-               plyr_wrk.cmn_wrk.mbox.pos);
-    gra3dDraw();                                                        /* 132 */
-
-    InitEffectsEF();                                                    /* 134 */
-    EffectControl(5);                                                   /* 135 */
-    BrightnessAdjustmentFilterDraw();                                   /* 136 */
-
-    Graph2dMain();                                                      /* 138 */
-
-    EvDispMain();                                                       /* 140 */
+    StoryDraw(EventDispDraw, MIOPAN_FORECAST_READING);             /* PORT: 131..140 */
 
     EventMain();                                                        /* 142 */
 
     SubTitleMain(1);                                                    /* 144 */
 
     ScreenSaverDraw();                                                  /* 146 */
+    StoryDrawRest();                                                    /* PORT */
 
     /* No IngameDecideNextPhase() here -- the file page closes itself through
      * ev_disp.c, which requests the transition when the player dismisses it. */

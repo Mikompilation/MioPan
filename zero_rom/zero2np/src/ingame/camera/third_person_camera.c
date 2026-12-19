@@ -448,20 +448,20 @@ void ThirdPersonCameraYield(void)
 }
 
 /* PORT: what drawing changes here, saved to draw a frame again. */
-MIOPAN_REDRAWN(tp_view);
-MIOPAN_REDRAWN(tp_yaw);
-MIOPAN_REDRAWN(tp_pitch);
-MIOPAN_REDRAWN(tp_pivot);
-MIOPAN_REDRAWN(tp_boom);
-MIOPAN_REDRAWN(tp_boom_hold);
-MIOPAN_REDRAWN(tp_shoulder);
-MIOPAN_REDRAWN(tp_look_idle);
-MIOPAN_REDRAWN(tp_recentre);
-MIOPAN_REDRAWN(tp_hide);
-MIOPAN_REDRAWN(tp_seen);
-MIOPAN_REDRAWN(tp_last_pos);
-MIOPAN_REDRAWN(tp_last_rot);
-MIOPAN_REDRAWN(tp_game_camera);
-MIOPAN_REDRAWN(tp_game_camera_held);
-MIOPAN_REDRAWN(tp_ahead_yaw);
-MIOPAN_REDRAWN(tp_ahead_pitch);
+MIOPAN_POSED(tp_view);
+MIOPAN_POSED(tp_yaw);
+MIOPAN_POSED(tp_pitch);
+MIOPAN_POSED(tp_pivot);
+MIOPAN_POSED(tp_boom);
+MIOPAN_POSED(tp_boom_hold);
+MIOPAN_POSED(tp_shoulder);
+MIOPAN_POSED(tp_look_idle);
+MIOPAN_POSED(tp_recentre);
+MIOPAN_POSED(tp_hide);
+MIOPAN_POSED(tp_seen);
+MIOPAN_POSED(tp_last_pos);
+MIOPAN_POSED(tp_last_rot);
+MIOPAN_POSED(tp_game_camera);
+MIOPAN_POSED(tp_game_camera_held);
+MIOPAN_POSED(tp_ahead_yaw);
+MIOPAN_POSED(tp_ahead_pitch);
