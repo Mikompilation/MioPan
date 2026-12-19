@@ -47,6 +47,12 @@
 
 #include "graphics/motion/accessory.h"
 #include "../graph3d/g3dxVu0.h"         /* g3dxVu0CopyVector */
+#include "../motion/motion.h"                     /* PORT: motHoldState */
+#include "../../ingame/ingame.h"                  /* PORT: StoryDraw */
+#include "../../miopan/os/miopan_forecast.h"
+#include "../../miopan/os/miopan_redraw.h"
+#include "../../miopan/os/miopan_step.h"
+#include "scene_dat.h"
 
 /* types.txt: 0x8 -- the prefix is a POINTER to an .rodata string, not an
  * inline char[8]. */
@@ -1208,7 +1214,9 @@ static void SceneCameraSet(FOD_CAMERA_DATA *pFodCam)
  * Per-frame environment renewal
  * -------------------------------------------------------------------------- */
 
-static void SceneRenewEnvironment(SCENE_CTRL *sc)
+/* PORT: split in two.  SceneSetEnvironment() is what the frame shown decides;
+ * the effect script after it starts and stops things, and runs once a frame. */
+static void SceneSetEnvironment(SCENE_CTRL *sc)
 {
     FOD_LIGHT      FirstLight;
     FOD_LIGHT      SecondLight;
@@ -1280,6 +1288,11 @@ static void SceneRenewEnvironment(SCENE_CTRL *sc)
         sc->CameraData.fFarZ  = SecondCamera.fFarZ  * frac + FirstCamera.fFarZ  * ifrac;
         sc->CameraData.fNearZ = SecondCamera.fNearZ * frac + FirstCamera.fNearZ * ifrac;
     }
+}
+
+static void SceneRenewEnvironment(SCENE_CTRL *sc)
+{
+    SceneSetEnvironment(sc);
 
     SceneEffectMain(sc, sc->effect_addr);
 
@@ -1325,29 +1338,31 @@ static void SceneDrawRoom(SCENE_CTRL *sc)
 
     FodSetMyLight(&sc->fod_ctrl.fod_light, "room", pCam->matCoord[2]);
     MhCtlDraw();
-    MapSpProc();
+    if (MioPan_Redrawing() == 0)    /* PORT */
+    {
+        MapSpProc();
+    }
 }
 
-static void SceneDrawManMdl(SCENE_CTRL *sc, u_int mdl_id, float *offset)
+/* PORT: what a tick in between shows (miopan_forecast.h): a point on the scene's
+ * own time line, which it can be asked for, `from` being the frame the last whole
+ * tick drew and `to` the one the next will.  Not across a cut. */
+static struct
 {
-    SGDFILEHEADER  *pSGDTop;
-    SGDCOORDINATE  *pCoord;
-    GRA3DCAMERA    *pCam;
-    u_int           mdl_no;
-    HeaderSection  *pHdr;
-    int             acs_no;
-    SCN_ANM_MDL    *sam;
+    float from;
+    float to;
+    int   from_no;              /* as now_frame counts */
+    int   to_no;
+    int   cut;
+} scene_shown;
 
-    sam = &sc->man_mdl[mdl_id];
-    pSGDTop = (SGDFILEHEADER *)sam->pMdlAnm->base_p;
+static void ScenePoseManMdl(SCN_ANM_MDL *sam, float *offset, float frame, int frame_no)
+{
+    SGDFILEHEADER *pSGDTop = (SGDFILEHEADER *)sam->pMdlAnm->base_p;
+    SGDCOORDINATE *pCoord;
 
-    if (pSGDTop == NULL)
-    {
-        return;
-    }
-
-    SceneSetCoordFrameF(sam->pMdlAnm, sc->fod_ctrl.float_now_frame - 1.0f, 0);
-    SceneMimSetVertex(sam->pMdlAnm, sc->fod_ctrl.now_frame - 1);
+    SceneSetCoordFrameF(sam->pMdlAnm, frame - 1.0f, 0);
+    SceneMimSetVertex(sam->pMdlAnm, frame_no - 1);
 
     pCoord = pSGDTop->pCoord;
     sceVu0UnitMatrix(pCoord->matCoord);
@@ -1358,13 +1373,55 @@ static void SceneDrawManMdl(SCENE_CTRL *sc, u_int mdl_id, float *offset)
     sceVu0RotMatrixX(pCoord->matCoord, pCoord->matCoord, SCN_PI);
     sceVu0TransMatrix(pCoord->matCoord, pCoord->matCoord, offset);
     sgdCalcBoneCoordinate(pCoord, pSGDTop->uiNumBlock - 1);
+}
 
+static void SceneDrawManMdl(SCENE_CTRL *sc, u_int mdl_id, float *offset)
+{
+    SGDFILEHEADER  *pSGDTop;
+    GRA3DCAMERA    *pCam;
+    u_int           mdl_no;
+    HeaderSection  *pHdr;
+    int             acs_no;
+    SCN_ANM_MDL    *sam;
+
+    sam = &sc->man_mdl[mdl_id];
+    pSGDTop = (SGDFILEHEADER *)sam->pMdlAnm->base_p;
+
+    if (pSGDTop == NULL || MioPan_DrawingAhead() != 0)                  /* PORT */
+    {
+        return;
+    }
+
+    /* PORT: between two frames she is posed for both, for the cloth's sake. */
+    mdl_no = SceneManModelNoChange(sam->mdl_no);
+    if (MioPan_Redrawing() != 0)
+    {
+        ScenePoseManMdl(sam, offset, scene_shown.from, scene_shown.from_no);
+        acsClothCtrl(sam->pMdlAnm, sam->pMdlAnm->mpk_p, mdl_no, 0);
+        if (scene_shown.cut == 0)
+        {
+            MioPan_ForecastKeepPose(MIOPAN_POSE_OTHER, sam->pMdlAnm);
+            motHoldState(sam->pMdlAnm);
+            MioPan_ForecastEnter();
+            ScenePoseManMdl(sam, offset, scene_shown.to, scene_shown.to_no);
+            acsClothCtrl(sam->pMdlAnm, sam->pMdlAnm->mpk_p, mdl_no, 0);
+            MioPan_ForecastBlendPose(MIOPAN_POSE_OTHER, sam->pMdlAnm, MioPan_ForecastShare());
+            MioPan_ForecastLeave();
+            motPutStateBack();
+        }
+    }
+    else
+    {
+        ScenePoseManMdl(sam, offset, sc->fod_ctrl.float_now_frame, sc->fod_ctrl.now_frame);
+    }
 
     pCam = gra3dGetCamera();
     FodSetMyLight(&sc->fod_ctrl.fod_light, sam->prefix, pCam->matCoord[2]);
 
-    mdl_no = SceneManModelNoChange(sam->mdl_no);
-    acsClothCtrl(sam->pMdlAnm, sam->pMdlAnm->mpk_p, mdl_no, 0);
+    if (MioPan_Redrawing() == 0)                                        /* PORT */
+    {
+        acsClothCtrl(sam->pMdlAnm, sam->pMdlAnm->mpk_p, mdl_no, 0);
+    }
     MorphRun(sam->pMdlAnm, sam->pMdlAnm->mpk_p);
 
     sam->mdl_alpha = sam->mdl_alpha & 0x7fffffff;
@@ -1480,36 +1537,26 @@ static void SceneDrawOtherMdl(SCENE_CTRL *sc, SCN_ANM_MDL *sam, float *offset)
  * Main draw entry
  * -------------------------------------------------------------------------- */
 
-void SceneDraw(int scene_no)
+/* PORT: the showing half of SceneDraw(), for StoryDraw() (ingame.c). */
+static void SceneShow(void)
 {
-    SCENE_CTRL *sc;
+    SCENE_CTRL *sc = &scene_ctrl[scn_now_play_id];
     float       offset[4];
     int         i;
 
-    sc = NULL;
-    for (i = 0; i < 2; i++)
+    if (MioPan_Redrawing() != 0)
     {
-        if (scene_ctrl[i].scene_no == scene_no)
+        const float share = scene_shown.cut != 0 ? 0.0f : MioPan_StepProgress();
+
+        FodSeek(&sc->fod_ctrl, scene_shown.from + (scene_shown.to - scene_shown.from) * share);
+        sc->fod_ctrl.now_frame = scene_shown.from_no;
+        SceneSetEnvironment(sc);
+        if (sc->count_flg == 1)
         {
-            scn_now_play_id = i;
-            sc = &scene_ctrl[i];
-            break;
+            SceneCameraSet(&sc->CameraData);
         }
     }
-    if (sc == NULL)
-    {
-        printf("Warning!! Unknown Play Scene No.<%d>\n", scene_no);
-        scn_now_play_id = 0;
-        sc = &scene_ctrl[0];
-    }
 
-    if ((sc->fod_ctrl.now_frame == 1) && (sc->fod_ctrl.now_reso == 0))
-    {
-        StreamAutoPreloadPlay(scene_load.adpcm_id);
-        printf("scene now play no = %d\n", scn_now_play_id);
-    }
-
-    SceneRenewEnvironment(sc);
     gra3dSetGsRegisterDefault();
     gra3dSetFog(sc->fog.min, sc->fog.max, sc->fog.near, sc->fog.far);
     gra3dSetFogColor(sc->fog.r, sc->fog.g, sc->fog.b);
@@ -1552,11 +1599,81 @@ void SceneDraw(int scene_no)
     }
 
     sc->DoubleBufferId ^= 1;
+}
+
+/* PORT: is there a cut between the frame shown and the one the scene is at? */
+static int SceneCutsHere(SCENE_CTRL *sc)
+{
+    const int      *cut = scene_cut_timing[sc->scene_no];
+    float           offset[4];
+    FOD_CAMERA_DATA now;
+    float           moved[4];
+
+    for (; *cut != -1; cut++)
+    {
+        if ((float)*cut > scene_shown.from && (float)*cut <= scene_shown.to)
+        {
+            return 1;
+        }
+    }
+
+    /* Not every scene has a list. */
+    now = sc->CameraData;
+    MapLoadGetOffsetVector(offset, sc->room_no);
+    FodGetCamData(&now, sc->fod_ctrl.cam_frame, offset);
+    sceVu0SubVector(moved, now.vPosition, sc->CameraData.vPosition);
+    return sceVu0InnerProduct(moved, moved) > 300.0f * 300.0f;
+}
+
+void SceneDraw(int scene_no)
+{
+    SCENE_CTRL *sc;
+    int         i;
+
+    if (MioPan_StepFrame() == 0)                                        /* PORT */
+    {
+        StoryDraw(SceneShow, MIOPAN_FORECAST_SCENE);
+        return;
+    }
+
+    sc = NULL;
+    for (i = 0; i < 2; i++)
+    {
+        if (scene_ctrl[i].scene_no == scene_no)
+        {
+            scn_now_play_id = i;
+            sc = &scene_ctrl[i];
+            break;
+        }
+    }
+    if (sc == NULL)
+    {
+        printf("Warning!! Unknown Play Scene No.<%d>\n", scene_no);
+        scn_now_play_id = 0;
+        sc = &scene_ctrl[0];
+    }
+
+    if ((sc->fod_ctrl.now_frame == 1) && (sc->fod_ctrl.now_reso == 0))
+    {
+        StreamAutoPreloadPlay(scene_load.adpcm_id);
+        printf("scene now play no = %d\n", scn_now_play_id);
+    }
+
+    SceneRenewEnvironment(sc);
+
+    /* PORT: the frame is shown here, and again between it and the next. */
+    StoryDraw(SceneShow, MIOPAN_FORECAST_SCENE);
+    scene_shown.from    = sc->fod_ctrl.float_now_frame;
+    scene_shown.from_no = (int)sc->fod_ctrl.now_frame;
 
     if (sc->count_flg == 1)
     {
         FodNextFrame(&sc->fod_ctrl, sc->scene_no);
     }
+
+    scene_shown.to    = sc->fod_ctrl.float_now_frame;
+    scene_shown.to_no = (int)sc->fod_ctrl.now_frame;
+    scene_shown.cut   = SceneCutsHere(sc);
 }
 
 /* --------------------------------------------------------------------------
@@ -2027,3 +2144,6 @@ void SceneSetSquare(int pri, float x, float y, float w, float h,
     float y1 = y - 224.0f;
     SetSquare(pri, x1, y1, x1 + w, y1, x1, y1 + h, x1 + w, y1 + h, r, g, b, a);
 }
+
+/* PORT: what drawing changes here, saved to draw a frame again. */
+MIOPAN_REDRAWN(scene_ctrl);

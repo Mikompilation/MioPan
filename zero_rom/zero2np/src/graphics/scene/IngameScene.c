@@ -24,6 +24,7 @@
 #include "../movie/movie.h"                  // *MovieWithTitle / MovieCountGet
 #include "scene.h"
 #include "scene_effect.h"                    // SceneEffectEnd
+#include "../../miopan/os/miopan_step.h"   /* PORT: MioPan_StepFrame */
 
 static INGAME_SCENE_CTRL ingame_scene;      /* data 2c3e10 */
 
@@ -339,6 +340,11 @@ GPHASE_ENUM one_Story_Scene_Main(GPHASE_ENUM dummy)
     (void)dummy;
 
     SceneDraw(pIngameScene->SceneNo);                                   /* 360 */
+
+    if (MioPan_StepFrame() == 0)                                        /* PORT */
+    {
+        return GPHASE_CONTINUE;
+    }
 
     if (SceneIsEnd() != 0)                                              /* 362 */
     {

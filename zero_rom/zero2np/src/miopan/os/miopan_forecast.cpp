@@ -436,6 +436,12 @@ void MioPan_ForecastRun(int during)
     const G3DLIGHT torch = plyr_wrk.fl;
     const G3DLIGHT bounce = plyr_wrk.reflectionlight;
 
+    if (during == MIOPAN_FORECAST_SCENE)
+    {
+        g_camera_moved = true;
+        return;
+    }
+
     /* The debug cameras are flown by the pad on whole frames. */
     if (DebugCameraMenu.FreeCameraON != 0 || DebugCameraMenu.CameraDebugON != 0)
     {

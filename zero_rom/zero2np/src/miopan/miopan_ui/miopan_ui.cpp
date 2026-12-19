@@ -3083,7 +3083,7 @@ void DrawGraphicsSettingsMenu()
     /* A recording or a replay needs the rate it was started with. */
     ImGui::BeginDisabled(MioPan_ReplayActive() != 0);
     bool sixty = MioPan_StepGetDivisions() > 1;
-    if (ImGui::Checkbox("Run normal play at 60 Hz (experimental)", &sixty))
+    if (ImGui::Checkbox("Run the game at 60 Hz (experimental)", &sixty))
     {
         MioPan_StepSetDivisions(sixty ? 2 : 1);
     }
@@ -3091,11 +3091,11 @@ void DrawGraphicsSettingsMenu()
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     {
         ImGui::SetTooltip(
-            "Unfinished.  In normal play Mio, Mayu, the ghosts, the camera\n"
-            "and aiming move 60 times a second and answer sooner.  Effects\n"
-            "such as flames, haze and butterflies still move 30 times; with\n"
-            "Frame smoothing on those may look less smooth than before.\n"
-            "Doors, menus, messages and cutscenes are unchanged.");
+            "Play, doors, messages and cutscenes move 60 times a second,\n"
+            "and aiming answers sooner.  The game itself runs exactly as it\n"
+            "does at 30.  Menus, puzzles, photographs being developed and\n"
+            "Mission Mode's own screens stay at 30; so do hanging cloth and\n"
+            "flowing water.  It takes two to three times the processor time.");
     }
     ImGui::Separator();
 

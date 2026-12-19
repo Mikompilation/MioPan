@@ -442,6 +442,9 @@ void            FodSetSpotLights(G3DLIGHT *sl, u_int num);
 void            FodGetToSgLight(FOD_LIGHT *pFodLignt, FOD_LIT_FRAME *pFodLitFrame,
                                 float *offset);
 void            FodGetDropSpotPos(FOD_LIGHT *fl, char *pfx, float *lp, float *li);
+/* PORT: look at the camera and the lights from `frame` on, between two frames
+ * too, without moving the scene on. */
+void            FodSeek(FOD_CTRL *pFodCtrl, float frame);
 void            FodGetFirstCam(FOD_CAMERA_DATA *pFodCam, FOD_CTRL *pFodCtrl, float *offset);
 void            FodGetCamData(FOD_CAMERA_DATA *pFodCam, FOD_CAM_FRAME *pFodCamFrame,
                               float *offset);

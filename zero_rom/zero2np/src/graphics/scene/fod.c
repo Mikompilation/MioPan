@@ -221,6 +221,13 @@ inline void FodMoveLightNextFrame(FOD_CTRL* fc)
     }
 }
 
+void FodSeek(FOD_CTRL *pFodCtrl, float frame)
+{
+    pFodCtrl->float_now_frame = frame;
+    FodMoveCameraNextFrame(pFodCtrl);
+    FodMoveLightNextFrame(pFodCtrl);
+}
+
 /* --------------------------------------------------------------------------
  *  FodNextFrame
  *

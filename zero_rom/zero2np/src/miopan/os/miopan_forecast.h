@@ -57,7 +57,8 @@ enum
     MIOPAN_FORECAST_READING,    /* the same, but she stands                  */
     MIOPAN_FORECAST_DAMAGE,     /* Mio goes by her animation                 */
     MIOPAN_FORECAST_DOOR,       /* so too, and the ghosts are held           */
-    MIOPAN_FORECAST_GHOST_DIES  /* the ghosts move, the sisters only breathe */
+    MIOPAN_FORECAST_GHOST_DIES, /* the ghosts move, the sisters only breathe */
+    MIOPAN_FORECAST_SCENE       /* a cutscene sees to it all itself          */
 };
 void MioPan_ForecastRun(int during);
 

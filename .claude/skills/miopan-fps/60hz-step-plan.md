@@ -1,6 +1,6 @@
 # Plan: a 60 Hz simulation step that scales to any rate
 
-Status: **stages 0 to 5 are built and pass; stages 6 and 7 are not started.** Written
+Status: **stages 0 to 6 are built and pass; stage 7 is not started.** Written
 2026-12-18 from reading the code. Paths are relative to `zero_rom/zero2np/src/`.
 
 This revisits "Option 1" in `SKILL.md` Part 5, which was rejected because it
@@ -372,9 +372,6 @@ without a shadow both its neighbours had. A kind that flickers often is a fault.
 **Not checked:** playing it by hand, PAL, a real controller or gyro, battles and
 damage, riding a camera that follows Mayu.
 
-**Still at 30 and why it shows:** effects (stage 6). Door openings and message boxes are other phases and run whole frames.
-With frame smoothing on as well, those 30 Hz things move in one tick and stand in
-the next.
 
 ### 5. Ghosts, sister, cloth -- built
 
@@ -426,18 +423,63 @@ ghost whose script changes its animation or puts it somewhere else.
 **Not checked:** playing it by hand, PAL, the costumes with skirts, and grabs seen
 up close (the damage phase itself runs whole frames).
 
-### 6. Effects, then the other phases
+### 6. Effects, then the other phases -- built
 
-- Effects file by file: particles, flames, haze, butterflies, damage effects.
-  Spawning is discrete; motion and fading are continuous.
-- Then allowlist, in order: damage, ghost death, door opening, photo,
-  cutscenes, menus, puzzles.
-- Cutscenes need `FodNextFrame()` split. The fractional frame exists, but the
-  effect stream advances one record per call, so it must step per whole frame,
-  with camera data blended between frames and never across a cut.
+**Effects were not converted file by file.** They move by being drawn, so a tick in
+between draws twice (`StoryDraw()`, `ingame/ingame.c`): the last frame again from
+its saved state, then, out of sight, the next one from the state that frame left
+(`MioPan_RedrawAhead()`). `MioPan_RendererBlendAhead()` moves every sprite of the
+first part of the way to what it became in the second, and drops the second. The
+HUD, fades and text come along.
 
-**60 Hz becomes a public option here**, once normal play, damage, ghost death,
-doors and photo are done. Cutscenes and menus gain least and can follow.
+- **Pairing.** Sprites are told apart by looks and order. A run as long as before
+  pairs member by member; one that grew or shrank pairs each with the nearest of the
+  next few. Where it is not clear who became whom, the sprite stays as it was. A
+  picture that slides moves; one swapped for the next of a sequence does not.
+- **Models** are known by file and matrices. People, the room and shadows are not
+  drawn ahead at all, which is what keeps it cheap.
+- **Furniture** is moved by logic, which is not run ahead. The renderer keeps the
+  last three frames' matrices, and what moved steadily goes on.
+- **What logic draws** (message windows, fades) is kept from the whole frame and
+  shown again (`MioPan_RendererKeepDrawn()` / `DrawKept()`).
+- **Logic after the drawing.** The message phase runs events after it draws, and they
+  can swap a model. So a block is only wound back if nothing changed it since it was
+  drawn, and memory that is no longer listed is left alone. Getting this wrong crashed.
+- A pose is named with `MIOPAN_POSED()`, what drawing changes with
+  `MIOPAN_REDRAWN()`. Only the second is wound on for the drawing ahead.
+- A load, a release or a sound inside drawing has to ask `MioPan_Redrawing()`: the
+  chapter title let its picture go a frame early until it did.
+
+**Phases at 60 now:** normal play, damage, doors, message windows, documents, a
+ghost's death, the moments before a game over, and live cutscenes. Each passes
+`MioPan_ForecastRun()` who is free to move.
+
+**Cutscenes need no forecast.** They run on a time line that can be asked for a point
+between two frames (`FodSeek()`; PAL always needed that). `SceneShow()` draws it, posing
+people at both frames and blending so their clothes follow. The effect script stays on
+whole frames, and nothing is blended across a cut.
+
+**Checks:**
+
+| | |
+|---|---|
+| State at 30 and 60 Hz, 13 recordings | every column equal |
+| Fights, Mio's death, a ghost's death (forced) at both rates, with a temporary hook | equal, but for the "ghost hidden" bit (stage 4) |
+| 34 of the 37 live cutscenes, one after another, at both rates | equal |
+| Sprites in chapters 6 and 9: how far from halfway | 0-1% of their step |
+| The same for chapter 1's ~1,100 particles a frame | 12%, of steps of a thousandth of the screen |
+| People and cameras in doors, messages, damage and cutscenes | median 0.500 |
+| Work a tick, RelWithDebInfo: chapter 1's particles / the fight | 7.5 / 5.8 ms mean, 10.3 / 9.8 ms p99, of 16.7 |
+
+Cutscenes 3, 8 and 24 could not be tried: started out of place they stop the game, at 30
+and before this change too.
+
+**Still at 30:** menus, the map, the pause screen, puzzles, saving, the moment a
+photograph is developed, loading into a cutscene, Mission Mode's own screens, the
+title. And in play: curtains and other hanging cloth (`acsChodoClothCtrl()`), flowing
+water, brightness that logic sets, and the sound's listener.
+
+**Not checked:** playing it by hand, PAL, film (PSS) movies beside it, a slow machine.
 
 ### 7. Beyond 60
 
