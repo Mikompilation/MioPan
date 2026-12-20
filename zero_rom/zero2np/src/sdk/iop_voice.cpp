@@ -558,10 +558,15 @@ static void BeginVoiceEnd(IopVoice *v)
  *  Decode and resample
  * ------------------------------------------------------------------------ */
 
-/* Address processing continues after a voice becomes silent, for SPU IRQs. */
+/* Address processing continues after a voice becomes silent, for SPU IRQs.
+ *
+ * The play address wraps at the end of SPU RAM, as the SPU2's counter did at
+ * 2 MB.  PORT: the RAM is bigger here, so the wrap is MioPan_SpuRamSize()'s --
+ * a power of two -- rather than a fixed 0x1fffff, which would fold a sample
+ * above 2 MB back into whatever sits 2 MB below it. */
 static void AdvanceVoiceBlock(IopVoice *v)
 {
-    v->nax = (v->nax + ADPCM_BLOCK_BYTES) & 0x1fffffu;
+    v->nax = (v->nax + ADPCM_BLOCK_BYTES) & (MioPan_SpuRamSize() - 1u);
 
     const int loop_end    = (v->header & (1 << 8)) != 0;
     const int loop_repeat = (v->header & (1 << 9)) != 0;

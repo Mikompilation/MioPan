@@ -59,8 +59,9 @@
 /* Per-language mission-select pak; the same base setup.c loads. */
 #define MISSION_SEL_PK2 0x111b              /* + language */
 
-/* Where MissionSubOK() parks the mission object pak while the screen fades. */
-#define MISSION_OBJ_ADDR    0xd4ec00
+/* Where MissionSubOK() parks the mission object pak while the screen fades:
+ * the event pak's own slot (the ROM's literal is 0xd4ec00). */
+#define MISSION_OBJ_ADDR    EVENT_DATA_ADDR
 
 /* MISSION_SEL_CTRL::step */
 #define MISSION_SEL_STEP_LOAD_WAIT  0

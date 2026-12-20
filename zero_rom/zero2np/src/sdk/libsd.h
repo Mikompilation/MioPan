@@ -114,10 +114,19 @@ void  *sceSdSetTransIntrHandler(int core, void *func, void *arg);
 void  *sceSdSetSpu2IntrHandler(void *func, void *arg);
 
 /* Host pointer to `size` bytes of SPU RAM at SPU address `spu_adrs`, or NULL if
- * that span leaves the 2 MB.  SPU addresses are offsets into the SPU's own
+ * that span leaves SPU RAM.  SPU addresses are offsets into the SPU's own
  * memory, not host pointers -- anything given an SPU destination (a sound bank
  * body, a stream packet) has to come through here rather than dereference it. */
 void  *MioPan_SpuRamPointer(u_int spu_adrs, u_int size);
+
+/* PORT: how many bytes of SPU RAM there are.  The SPU2 had 2 MB; the port has
+ * more (see iop_libsd.cpp), so everything that baked in 2 MB asks here instead:
+ * the EE's allocator (spu_mem.c), the IOP's top-of-RAM address
+ * (iop_snd.c's SPU_MEM_END, which anchors the reverb work area and bounds every
+ * key-on) and the voice engine's play-address wrap.  Always a power of two.
+ * MIOPAN_PS2_MEMORY=1 in the environment (MioPan_MemoryPs2Limits()) makes it
+ * the PS2's 2 MB again. */
+u_int  MioPan_SpuRamSize(void);
 
 /* Called by the voice engine (iop_voice.cpp) as playback actually advances.
  *

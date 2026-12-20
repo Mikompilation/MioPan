@@ -75,7 +75,14 @@
 
 #define SPU_VOICE_NUM       24
 #define SPU_ALL_VOICES      0x00ffffff  /* one bit per voice          */
-#define SPU_MEM_END         0x001fffff  /* top of the 2 MB of SPU RAM */
+/* The last byte of SPU RAM.  PORT: was 0x001fffff, the top of the SPU2's
+ * 2 MB; the port's SPU RAM is bigger (MioPan_SpuRamSize(), sdk/iop_libsd.cpp),
+ * and this has to be its real top for two reasons.  iopSndInit() points both
+ * cores' reverb work area here, which must be the area the EE's
+ * GetSPUEffectMemory() reserves at the top of the same RAM -- not somewhere the
+ * allocator hands out for banks.  And the key-on checks below refuse any sample
+ * address above it, so a bank loaded past 2 MB would never sound. */
+#define SPU_MEM_END         ((int)MioPan_SpuRamSize() - 1)
 
 #define VOL_MAX             0x7fff
 

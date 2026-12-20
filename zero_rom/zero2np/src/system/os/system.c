@@ -9449,12 +9449,14 @@ void InitSystemON(void)
 
     MioPan_InitPs2Memory();
 
-    // Heaps (bases/sizes are the constants from the EE memory map).
+    // Heaps (bases/sizes are the constants from the EE memory map).  PORT:
+    // the sizes are where each heap starts, not its limit -- a heap that runs
+    // out grows into further host memory (common/my_malloc.c).
     wrk = GetSystemHeapWrkP();
     heapCtrlInit(wrk, (void *)HEAP_AREA_ADDR, 0xc8000);
     mem_utilInit((void *)MEM_UTIL_HEAP_ADDR, 0x2b1400);
     ol_loadHeapInit((void *)MODEL_HEAP_ADDR, 0x7a8000);
-    mem_dbgInit((void *)0x3100000, 0x1000000);
+    mem_dbgInit((void *)DEBUG_HEAP_ADDR, DEBUG_HEAP_SIZE);
 
     // IOP definition table.  These field values are the static template the
     // compiler copied in from rdata @ 0x3c84c0 (recovered from the ELF).

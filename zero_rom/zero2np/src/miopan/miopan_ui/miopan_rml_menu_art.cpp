@@ -8,6 +8,7 @@
 #include "../rendering/miopan_renderer.h"
 #include "../../graphics/graph2d/tim_dat/msg_box.h"
 #include "../../system/os/system.h"
+#include "../miopan_memory.h"   /* MIOPAN_RESIDENT_2D_ADDR */
 
 #include <RmlUi/Core.h>
 
@@ -297,7 +298,8 @@ void KeepResidentArt()
 {
     for (int i = 0; i < 12; i++)
     {
-        const std::string src = MioPanRmlSprite::Image(PACKET2D_ADDR, msg_box_tex[i]);
+        const std::string src = MioPanRmlSprite::Image(MIOPAN_RESIDENT_2D_ADDR,
+                                                       msg_box_tex[i]);
         if (!src.empty())
         {
             g_box[i] = src;

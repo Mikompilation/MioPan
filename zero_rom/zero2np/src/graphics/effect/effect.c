@@ -92,7 +92,9 @@ reference_fixed_array<SCREEN_EFFECT_PARAMETER *, 6>
     pScreenEffectParamPtr(aScreenEffectParamPtr);           /* sdata 3efca8 */
 
 /* The effect system's private heap: one 0x90000 block taken off the system
- * heap once, then sub-allocated through EFFECT_MALLOC/EFFECT_FREE. */
+ * heap once, then sub-allocated through EFFECT_MALLOC/EFFECT_FREE.  PORT: on
+ * the host it grows past that when full (common/my_malloc.c), so an effect
+ * that would have stayed inert for want of room spawns. */
 static void *pEffectHeapAdrs;                               /* sdata 3efcac */
 
 /* Screen-effect state the SetBlur/SetDither/... machines in effect_scr.c

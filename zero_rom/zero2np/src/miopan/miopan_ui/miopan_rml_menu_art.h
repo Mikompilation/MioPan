@@ -58,8 +58,10 @@ std::string RowFrame(const Scale &scale, float x, float y, float w, bool lit);
  * frame. */
 std::string Window(const Scale &scale, float x, float y, float w, float h,
                    const char *id = nullptr, const char *cls = nullptr);
-/* Decode the windows' frame art out of the boot's resident 2D pak while it
- * still holds it -- MioPan_RmlMenuArtKeepResident(), from the boot. */
+/* Decode the windows' frame art out of the boot's resident 2D pak --
+ * MioPan_RmlMenuArtKeepResident(), from the boot.  The pak has a region of its
+ * own now (MIOPAN_RESIDENT_2D_ADDR), so it no longer gets overwritten after
+ * the boot; decoding it there is simply the earliest it is complete. */
 void KeepResidentArt();
 /* DrawCmnTwoLineWindow()'s: a band with rounded ends and a line above and
  * below. */

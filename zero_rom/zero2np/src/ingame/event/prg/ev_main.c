@@ -25,10 +25,11 @@ EV_WRK              ev_wrk;                 /* data 30fb80 */
 CEventSisterGazeWrk ev_sister_gaze;         /* data 3119c0 */
 
 /* Event macro data is language-dependent: the PAL build loads a different
- * pak, but both land at the same fixed EE address. */
+ * pak, but both land at the same fixed EE address (the ROM's literal is
+ * 0xd4ec00). */
 #define EVENT_MACRO_NTSC_PK2 0xd35
 #define EVENT_MACRO_PAL_PK2  0xd36
-#define EVENT_MACRO_ADDR     0xd4ec00
+#define EVENT_MACRO_ADDR     EVENT_DATA_ADDR
 
 void EventInit(void)
 {

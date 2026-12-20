@@ -41,6 +41,7 @@
 #include "../../system/eeiop/cddat.h"           /* GetFileSize / CD_FILE_DAT   */
 #include "../../system/os/eecdvd.h"             /* LoadReq                     */
 #include "../../system/os/system.h"             /* GetLanguage / TEX_2D_ADDR   */
+#include "../menu/menu.h"                       /* MENU_BG_TEX_ADRS            */
 #include "../../system/pad/pad.h"               /* paddat                      */
 #include "../plyr/player.h"                     /* PlayerModeIsFinder          */
 #include "finder.h"                             /* FinderBankPlay              */
@@ -67,7 +68,7 @@
  * compiler folded the sum into one constant, so the split between the two
  * sizes is not recoverable -- only the end address is. */
 #define PL_FNDR_ADDR        TEX_2D_ADDR                     /* 0x018ad000 */
-#define PL_FNDR_BUF_END     0x019368c0
+#define PL_FNDR_BUF_END     MENU_BG_TEX_ADRS                /* 0x019368c0 */
 
 /* Both paks are localised: the file table lays the five language variants out
  * consecutively from the base id, so GetLanguage() is the index. */

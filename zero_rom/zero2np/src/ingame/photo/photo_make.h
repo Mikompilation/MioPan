@@ -15,6 +15,7 @@
 #include <sys/types.h>
 
 #include "../../graphics/graph2d/g2d_draw.h"     /* SPRT_DAT */
+#include "../../system/os/system.h"             /* PHOTO_DATA_ADDR */
 
 /* --------------------------------------------------------------------------
  *  Where a photo lives, and how big it is.
@@ -39,8 +40,8 @@
 #define SPHOTO_H                15
 #define SPHOTO_ONE_SIZE         0x1000
 
-#define SPHOTO_AREA             0x019a9b00  /* = PHOTO_DATA_ADDR             */
-#define PHOTO_AREA              0x019b9b00  /* = PHOTO_DATA_ADDR + 0x10000   */
+#define SPHOTO_AREA             PHOTO_DATA_ADDR             /* 0x019a9b00 */
+#define PHOTO_AREA              (PHOTO_DATA_ADDR + 0x10000) /* 0x019b9b00 */
 
 /* --------------------------------------------------------------------------
  *  Drawing a stored picture.

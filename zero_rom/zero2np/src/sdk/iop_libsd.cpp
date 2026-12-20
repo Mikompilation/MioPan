@@ -53,13 +53,22 @@
 #include "iop_reverb.h"
 #include "iop_host.h"           /* MioPan_IopMemIsBareOffset */
 
+#include "../miopan/miopan_memory.h"    /* MioPan_MemoryPs2Limits */
+
+#include <SDL3/SDL_log.h>
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #define SPU_CORE_NUM    2
 #define SPU_VOICE_NUM   24
-#define SPU_MEM_SIZE    0x00200000
+
+/* SPU RAM sizes, see MioPan_SpuRamSize().  Both must be powers of two: the
+ * voice engine wraps a play address with (size - 1), as the SPU2's own address
+ * counter wrapped at the end of its 2 MB. */
+#define SPU_MEM_SIZE_PS2    0x00200000
+#define SPU_MEM_SIZE_PORT   0x00800000
 
 /* Register entries are 16 bits: bit 0 the core, bits 1..5 the voice, and the
  * rest the register address.
@@ -119,12 +128,41 @@ static int     sd_initialized;
  * It is modelled for real, even though nothing decodes it yet, because the
  * addresses are already flowing: the sound bank loader hands a bank body an
  * SPU destination, and without somewhere to put it that address would be
- * dereferenced as a pointer. */
-static u_char sd_ram[SPU_MEM_SIZE];
+ * dereferenced as a pointer.
+ *
+ * PORT: 8 MB rather than 2.  Everything the game keeps in SPU RAM -- every
+ * resident sound bank, the stream buffers, the reverb work area -- had to share
+ * the 2 MB, and the Japanese voice banks the undub imports are up to 90 KB
+ * bigger than the EU ones (sae_se_btl, the largest, is 592 KB).  A bank that
+ * does not fit is not loaded at all: "SndBankFileReqBD() SPU No Memory", and its
+ * sounds never play.  Static storage, so only the pages the game actually
+ * writes are ever committed; a calloc'd block would be filled end to end by a
+ * debug C runtime. */
+static u_char sd_ram[SPU_MEM_SIZE_PORT];
+
+u_int MioPan_SpuRamSize(void)
+{
+    /* MIOPAN_PS2_MEMORY=1 -- the switch that puts the EE's memory limits back
+     * too (miopan/miopan_memory.h) -- puts the PS2's 2 MB back, for A/B tests:
+     * the EE's allocator, the reverb's place at the top, the IOP's range checks
+     * and the play-address wrap all follow this.
+     *
+     * Decided once and then fixed for the life of the process: the allocator,
+     * the reverb anchor and every address already handed out depend on it.  A
+     * function-local static is initialised exactly once even when two threads
+     * race to it -- the mixer thread can get here before the EE does.  By then
+     * InitSystemON() has set the memory map up, so the switch is only read. */
+    static const u_int size =
+        (MioPan_MemoryPs2Limits() != 0) ? SPU_MEM_SIZE_PS2 : SPU_MEM_SIZE_PORT;
+
+    return size;
+}
 
 void *MioPan_SpuRamPointer(u_int spu_adrs, u_int size)
 {
-    if (spu_adrs >= SPU_MEM_SIZE || size > SPU_MEM_SIZE - spu_adrs)
+    const u_int ram_size = MioPan_SpuRamSize();
+
+    if (spu_adrs >= ram_size || size > ram_size - spu_adrs)
         return NULL;
 
     return sd_ram + spu_adrs;
@@ -141,6 +179,10 @@ int sceSdInit(int flag)
 
     memset(sd_core, 0, sizeof(sd_core));
     sd_initialized = 1;
+
+    SDL_Log("[port] SPU RAM: 0x%x bytes%s", MioPan_SpuRamSize(),
+            MioPan_SpuRamSize() == SPU_MEM_SIZE_PS2
+                ? " (MIOPAN_PS2_MEMORY: the PS2's 2 MB)" : " (the PS2 had 2 MB)");
 
     MioPan_VoiceInit();
     MioPan_ReverbInit();
