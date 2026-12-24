@@ -364,6 +364,7 @@ void RestoreGameDefaults()
     const bool vibration_was = opt_wrk.pad_vib != 0;
     opt_wrk = optm;
     OptSoundSetupRef(&opt_wrk);
+    miopan_config.game.minimap = 0;
     if (!vibration_was && opt_wrk.pad_vib != 0)
     {
         g_opt.vibration_frames = kVibrationTestFrames;
@@ -390,6 +391,12 @@ Page GamePage()
         "Subtitles", Fixed("Captions under the spoken lines of the movies."),
         [] { return opt_wrk.credits != 0; },
         [](bool on) { opt_wrk.credits = optm.credits = on ? 1 : 0; }));
+    rows.push_back(Toggle(
+        "Minimap",
+        Fixed("A small map of the rooms around Mio in the corner of the "
+              "screen. Rooms you have not been in are not on it."),
+        [] { return miopan_config.game.minimap != 0; },
+        [](bool on) { miopan_config.game.minimap = on ? 1 : 0; }));
     rows.push_back(Choice(
         "Sound", Fixed("Stereo, or both speakers carrying the same mix."),
         {"Stereo", "Mono"}, [] { return opt_wrk.snd_output != 0 ? 1 : 0; },

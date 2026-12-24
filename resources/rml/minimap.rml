@@ -1,0 +1,16 @@
+<rml>
+<head>
+    <title>Minimap</title>
+    <link type="text/rcss" href="theme.rcss"/>
+    <link type="text/rcss" href="minimap.rcss"/>
+</head>
+<body id="minimap">
+    <!-- Over the game in play: miopan_rml_minimap.cpp fills in the sheet and
+         the arrow, and moves the one under the other. -->
+    <div id="window">
+        <div id="sheet"></div>
+        <div id="player"></div>
+        <div id="edge"></div>
+    </div>
+</body>
+</rml>

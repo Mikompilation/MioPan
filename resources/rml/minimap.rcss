@@ -1,0 +1,66 @@
+/*
+ * The minimap: a scrap of the Map page's paper in the corner the game leaves
+ * free -- Mio's health is at the top left and the filament at the bottom.
+ * Nothing in it takes the pointer.
+ */
+
+body
+{
+    pointer-events: none;
+}
+
+/* Its size is miopan_rml_minimap.cpp's kWindowW and kWindowH.  The rooms are
+ * dark on it and the doors light on them, so it is the paper that has to stay
+ * dim enough for a dark room of the game's. */
+#window
+{
+    position: absolute;
+    right: 20dp;
+    top: 20dp;
+    width: 132dp;
+    height: 104dp;
+    /* RmlUi does not count what a transform moved out as overflow, so it has to
+     * be told to cut the sheet off. */
+    overflow: hidden;
+    clip: always;
+    background-color: #6d6047b0;
+}
+
+/* Everything on the sheet hangs off its corner, which has no size. */
+#sheet,
+#player
+{
+    position: absolute;
+    width: 0;
+    height: 0;
+    transform-origin: 0 0;
+}
+
+#sheet
+{
+    left: 0;
+    top: 0;
+}
+
+#player
+{
+    left: 66dp;
+    top: 52dp;
+}
+
+.art
+{
+    position: absolute;
+}
+
+/* The gold hairline, over the map's cut edge. */
+#edge
+{
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    border: 1dp #6b5528;
+    decorator: image(images/vignette.png);
+}

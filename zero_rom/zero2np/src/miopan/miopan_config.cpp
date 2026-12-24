@@ -168,6 +168,8 @@ MioPan_Config miopan_config = {
         /* .third_person_left = */ 0,
         /* .third_person_fov  = */ MIOPAN_THIRD_PERSON_FOV_DEFAULT,
         /* .third_person_distance = */ MIOPAN_THIRD_PERSON_DISTANCE_DEFAULT,
+        /* Off: the ROM keeps the map in its menu. */
+        /* .minimap           = */ 0,
     },
     /* .title = */ {
         /* Room: it is what the setting exists for, and the logo, the menu and
@@ -1964,6 +1966,8 @@ static void ConfigLoadOnce(void)
     miopan_config.game.third_person_distance =
         SDL_clamp(miopan_config.game.third_person_distance,
                   MIOPAN_THIRD_PERSON_DISTANCE_MIN, MIOPAN_THIRD_PERSON_DISTANCE_MAX);
+    ReadInt("game", "minimap", &miopan_config.game.minimap);
+    miopan_config.game.minimap = miopan_config.game.minimap != 0 ? 1 : 0;
 
     ReadTitle(&miopan_config.title, true);
     const int title_merged = MergeTitleBuiltins(&miopan_config.title);
@@ -2360,6 +2364,9 @@ int MioPan_ConfigSave(void)
         ";   far behind her it stays, 400..1400; she is about 760 tall.\n"
         "third_person_fov = %.1f\n"
         "third_person_distance = %.0f\n"
+        "; A small map of the rooms round Mio in the top right corner during\n"
+        ";   play. Rooms she has not been in are not on it. 0 off, 1 on.\n"
+        "minimap = %d\n"
         "\n"
         "%s%s",
         miopan_config.paths.data_folder,
@@ -2422,6 +2429,7 @@ int MioPan_ConfigSave(void)
         miopan_config.game.third_person_left,
         (double)miopan_config.game.third_person_fov,
         (double)miopan_config.game.third_person_distance,
+        miopan_config.game.minimap,
         title_section.c_str(),
         input_section.c_str());
     };

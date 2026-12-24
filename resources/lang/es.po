@@ -24,6 +24,9 @@ msgstr "Con 1,00×, la vista gira tanto como el mando."
 msgid "A copy of your game disc. MioPan plays straight from it."
 msgstr "Una copia de tu disco del juego. MioPan la lee directamente."
 
+msgid "A small map of the rooms around Mio in the corner of the screen. Rooms you have not been in are not on it."
+msgstr "Un pequeño mapa de las salas que rodean a Mio en la esquina de la pantalla. No muestra las salas que no has visitado."
+
 msgid "A window on the desktop, or the whole screen. Alt+Enter switches too."
 msgstr "Ventana o pantalla completa. Alt+Intro también cambia el modo."
 
@@ -548,6 +551,9 @@ msgstr "Menú"
 
 msgid "Middle click"
 msgstr "Clic central"
+
+msgid "Minimap"
+msgstr "Minimapa"
 
 msgid "Mio"
 msgstr "Mio"

@@ -14,6 +14,7 @@
 #include "miopan_rml_menu_radio.h"
 #include "miopan_rml_menu_soul.h"
 #include "miopan_rml_menu_top.h"
+#include "miopan_rml_minimap.h"
 #include "miopan_rml_pause.h"
 #include "miopan_rml_save.h"
 #include "miopan_rml_savepoint.h"
@@ -1390,11 +1391,13 @@ bool Init(SDL_Window *window, SDL_GPUDevice *device, SDL_GPUTextureFormat format
     MioPanRmlMenuMap::Init(g_rml.context);
     MioPanRmlMenuCamera::Init(g_rml.context);
     MioPanRmlMenuCamEdit::Init(g_rml.context);
+    MioPanRmlMinimap::Init(g_rml.context);
     return true;
 }
 
 void Shutdown()
 {
+    MioPanRmlMinimap::Shutdown();
     MioPanRmlMenuCamEdit::Shutdown();
     MioPanRmlMenuCamera::Shutdown();
     MioPanRmlMenuMap::Shutdown();
@@ -1481,6 +1484,7 @@ void Frame()
     MioPanRmlMenuMap::Frame();
     MioPanRmlMenuCamera::Frame();
     MioPanRmlMenuCamEdit::Frame();
+    MioPanRmlMinimap::Frame();
     g_rml.context->Update();
 
     DrawSnapshot &frame = g_rml.frame;

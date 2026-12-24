@@ -3,6 +3,7 @@
 
 #include "../../graphics/graph2d/g2d_draw.h"   /* SPRT_DAT */
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 
@@ -38,6 +39,9 @@ struct Look
     /* Only the pak's picture at this index, as PK2SendVramOne() sends one --
      * a thumbnail out of a pak of them all at the same address; -1 for any. */
     int picture = -1;
+    /* Bytes at `pk2`, when it is a buffer of the port's own rather than the
+     * game's memory; 0 for the game's. */
+    size_t size = 0;
 };
 
 std::string Image(uintptr_t pk2, const SPRT_DAT &sprite, const Look &look);

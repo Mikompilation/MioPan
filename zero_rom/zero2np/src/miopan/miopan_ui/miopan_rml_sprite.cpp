@@ -37,7 +37,8 @@ unsigned Csa(u_long tex0)
 constexpr unsigned kPsmT4 = 0x14;
 
 /* The picture in the pak uploaded where the sprite samples. */
-TIM2_PICTUREHEADER *FindPicture(uintptr_t pk2, const SPRT_DAT &sprite, int only)
+TIM2_PICTUREHEADER *FindPicture(uintptr_t pk2, const SPRT_DAT &sprite, int only,
+                                size_t size)
 {
     const auto *base = (const unsigned char *)MioPan_GetHostPointer(pk2);
     if (base == nullptr)
@@ -49,7 +50,7 @@ TIM2_PICTUREHEADER *FindPicture(uintptr_t pk2, const SPRT_DAT &sprite, int only)
      * offsets that stay in the EE's memory, to pictures that say TIM2. */
     const int count = *(const int *)base;
     const int *offsets = (const int *)(base + 0x10);
-    const uintptr_t room = 0x02000000u - (pk2 & 0x01ffffffu);
+    const uintptr_t room = size != 0 ? size : 0x02000000u - (pk2 & 0x01ffffffu);
     for (int i = 0; i >= 0 && i < count && i < 256; i++)
     {
         if (only >= 0 && i != only)
@@ -157,7 +158,7 @@ std::string Image(uintptr_t pk2, const SPRT_DAT &sprite, const Look &look)
     {
         return answer;
     }
-    TIM2_PICTUREHEADER *picture = FindPicture(pk2, sprite, look.picture);
+    TIM2_PICTUREHEADER *picture = FindPicture(pk2, sprite, look.picture, look.size);
     if (picture == nullptr)
     {
         return answer;

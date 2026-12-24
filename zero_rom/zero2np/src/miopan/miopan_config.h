@@ -197,6 +197,8 @@ typedef struct MioPan_ConfigGame
     float third_person_fov;   /* vertical, degrees                           */
     float third_person_distance;  /* behind her, in world units: she is about
                                * 760 tall                                    */
+    int   minimap;            /* 1 the map round Mio in a corner during play
+                               * (miopan_rml_minimap.h)                      */
 } MioPan_ConfigGame;
 
 /*

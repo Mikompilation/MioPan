@@ -83,4 +83,8 @@ int GetMapLabelFromAreaLabel(int area_label, int floor_label);
 /* The sheet the player is standing on, via the two accessors above. */
 int GetPlyrMapLabel(void);              /* 0x1fcab8 */
 
+/* Whether the grounds' sheet may show `room_label`.  File-local in the ROM;
+ * PORT: the minimap (miopan_rml_minimap.cpp) draws by the same rule. */
+int MenuMapCheckHouseCondition(int room_label);
+
 #endif /* _INGAME_MENU_MENU_MAP_H */

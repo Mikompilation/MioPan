@@ -264,7 +264,6 @@ static int  MenuMapFloorChange(int flg);
 static int  MenuMapInCheck(int map_label);
 static int  MenuMapRoomHitCheck(float x, float y);
 static void MenuMapSetPosition(float *pos, float x, float y);
-static int  MenuMapCheckHouseCondition(int room_label);
 static void LiberateMenuMapTexMem(void **tex_addr);
 static void MenuMapDispInit(void);
 static void MenuMapDispStartPos(void);
@@ -1037,7 +1036,7 @@ int MenuMapHitCheck(float *target, float *tri0, float *tri1,            /* 1016 
  * in any of them the whole house is drawn, and a room that belongs to no
  * house listed there is always drawn.  That is what stops half a building
  * appearing before the player has found the front door. */
-static int MenuMapCheckHouseCondition(int room_label)                   /* 1039 */
+int MenuMapCheckHouseCondition(int room_label)     /* PORT: was static, 1039 */
 {
     int  j;
     int  res;

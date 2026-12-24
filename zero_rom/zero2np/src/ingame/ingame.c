@@ -61,6 +61,7 @@
 #include "map/map_height.h"
 #include "menu/ghost_seal_door.h"                /* GhostSealDoorInit */
 #include "menu/menu.h"
+#include "miopan/miopan_ui/miopan_rml_minimap.h"  /* PORT: MioPan_RmlMinimapShow */
 #include "mission.h"
 #include "movie_room_menu/prg/movie_room_menu.h"
 #include "pause/prg/pause.h"
@@ -696,6 +697,8 @@ void end_Story_Normal(void)
  * then the next one, out of sight, for what moves by being drawn to be shown on
  * its way there (MioPan_RendererBlendAhead()).  What the phase's logic drew is
  * shown as it was. */
+static void StoryNormalDraw(void);
+
 static int story_drawn;     /* draws queued when the last StoryDraw() ended */
 
 void StoryDraw(void (*draw)(void), int during)
@@ -732,6 +735,13 @@ void StoryDraw(void (*draw)(void), int during)
         MioPan_RendererRecordModels(whole);
     }
     draw();
+    /* While everybody is where this tick shows them: MioPan_RedrawAhead() moves
+     * them on.  Not over a ghost's death or a photograph. */
+    if (during == MIOPAN_FORECAST_DOOR || during == MIOPAN_FORECAST_DAMAGE
+        || draw == StoryNormalDraw)
+    {
+        MioPan_RmlMinimapShow();
+    }
     if (whole == 0)
     {
         MioPan_RendererDrawAhead();
